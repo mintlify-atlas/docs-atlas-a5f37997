@@ -1,0 +1,135 @@
+---
+title: "Connect ESP32 and IoT devices to AgroPulse"
+description: "Stream sensor readings from ESP32 or any HTTP client using auto-registration (no sensorId needed) or manual registration for precise sensor control."
+---
+
+AgroPulse accepts sensor readings over plain HTTP, making it straightforward to integrate any device capable of making REST calls — from an ESP32 running Arduino firmware to a Raspberry Pi script. You can start streaming data immediately without pre-registering sensors, or you can register sensors explicitly and reference them by ID for more precise control.
+
+## Supported sensor types
+
+The following `sensorType` values are recognised by AgroPulse:
+
+| Value | Measurement | Unit |
+|---|---|---|
+| `TEMPERATURE` | General temperature | °C |
+| `TEMPERATURE_INTERNAL` | Greenhouse interior temperature | °C |
+| `TEMPERATURE_EXTERNAL` | Ambient exterior temperature | °C |
+| `HUMIDITY` | Relative humidity | % |
+| `SOIL_MOISTURE` | Soil moisture level | % |
+| `LIGHT` | Luminosity | lux |
+| `CO2` | Carbon dioxide concentration | ppm |
+| `PH` | Soil pH | pH |
+| `WIND_SPEED` | Wind speed (outdoor sensors) | m/s |
+
+## Registration strategies
+
+<Tabs>
+  <Tab title="Auto-registration">
+    The simplest approach: post a reading with `greenhouseId` and `sensorType` but **omit `sensorId`** (or set it to `0`). AgroPulse will look up or create the corresponding sensor automatically.
+
+    ```bash
+    curl -s -X POST http://localhost:8080/api/readings \
+      -H "Content-Type: application/json" \
+      -d '{
+        "greenhouseId": 1,
+        "sensorType": "SOIL_MOISTURE",
+        "value": 42.5,
+        "source": "esp32-abc123"
+      }'
+    ```
+
+    AgroPulse performs the following lookup on every auto-registered reading:
+
+    1. If `source` is present, search for an existing sensor with the same `greenhouseId`, `deviceSource`, and `type`.
+    2. If no match is found, create a new sensor named `SOIL_MOISTURE (auto)` and link it to the greenhouse.
+    3. Store the reading against the resolved sensor ID.
+
+    Subsequent readings with the same `source` and `sensorType` reuse the existing sensor record — no duplicate sensors are created.
+
+    <Note>
+      The `source` field maps to the `deviceSource` column on the `Sensor` entity. Set it to a stable device identifier such as the ESP32 chip ID or MAC address. This value is used for sensor deduplication: two readings with the same `source`, `sensorType`, and `greenhouseId` always resolve to the same sensor row.
+    </Note>
+  </Tab>
+
+  <Tab title="Manual registration">
+    Register the sensor explicitly first with `POST /api/sensors`, then reference the returned `id` in every subsequent reading. This gives you full control over sensor metadata such as name, location, GPIO pin, and protocol.
+
+    **Step 1 — Create the sensor:**
+
+    ```bash
+    curl -s -X POST http://localhost:8080/api/sensors \
+      -H "Content-Type: application/json" \
+      -d '{
+        "name": "Bed-A Soil Moisture",
+        "type": "SOIL_MOISTURE",
+        "greenhouseId": 1,
+        "gpioPin": 34,
+        "protocol": "ADC",
+        "location": "Bed A, row 2",
+        "deviceSource": "esp32-abc123",
+        "active": true
+      }'
+    ```
+
+    The response includes the assigned `id` (e.g. `7`).
+
+    **Step 2 — Post readings using the sensor ID:**
+
+    ```bash
+    curl -s -X POST http://localhost:8080/api/readings \
+      -H "Content-Type: application/json" \
+      -d '{
+        "sensorId": 7,
+        "value": 42.5,
+        "greenhouseId": 1,
+        "source": "esp32-abc123"
+      }'
+    ```
+
+    When `sensorId` is non-zero, AgroPulse skips auto-registration entirely and stores the reading directly against the specified sensor.
+  </Tab>
+</Tabs>
+
+## ESP32 example — multiple readings in one loop
+
+The following example shows a realistic Arduino/ESP32 sketch posting temperature and soil-moisture readings every 30 seconds using auto-registration:
+
+```bash
+# Simulated with curl; replace with equivalent WiFiClient / HTTPClient code on-device
+
+DEVICE_ID="esp32-abc123"
+GREENHOUSE_ID=1
+BASE="http://localhost:8080/api/readings"
+
+# Temperature reading
+curl -s -X POST "$BASE" \
+  -H "Content-Type: application/json" \
+  -d "{\"greenhouseId\":$GREENHOUSE_ID,\"sensorType\":\"TEMPERATURE_INTERNAL\",\"value\":24.3,\"source\":\"$DEVICE_ID\"}"
+
+# Humidity reading
+curl -s -X POST "$BASE" \
+  -H "Content-Type: application/json" \
+  -d "{\"greenhouseId\":$GREENHOUSE_ID,\"sensorType\":\"HUMIDITY\",\"value\":68.1,\"source\":\"$DEVICE_ID\"}"
+
+# Soil moisture reading
+curl -s -X POST "$BASE" \
+  -H "Content-Type: application/json" \
+  -d "{\"greenhouseId\":$GREENHOUSE_ID,\"sensorType\":\"SOIL_MOISTURE\",\"value\":39.7,\"source\":\"$DEVICE_ID\"}"
+
+# CO2 reading
+curl -s -X POST "$BASE" \
+  -H "Content-Type: application/json" \
+  -d "{\"greenhouseId\":$GREENHOUSE_ID,\"sensorType\":\"CO2\",\"value\":812.0,\"source\":\"$DEVICE_ID\"}"
+```
+
+## Querying readings back
+
+```bash
+# Last 100 readings for a greenhouse
+curl "http://localhost:8080/api/readings?greenhouseId=1&limit=100"
+
+# Readings for a specific sensor
+curl "http://localhost:8080/api/readings?sensor=7&limit=50"
+```
+
+Results are always returned in descending timestamp order.

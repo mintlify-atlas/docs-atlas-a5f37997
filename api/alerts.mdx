@@ -1,0 +1,233 @@
+---
+title: "Alerts API — view and manage sensor alerts"
+description: "Create, retrieve, acknowledge, and delete greenhouse sensor alerts. Alerts are generated automatically by the anomaly-detection pipeline or posted manually."
+---
+
+Alerts are produced by the AgroPulse anomaly-detection engine whenever a sensor reading crosses a configured threshold. They can also be created manually — for example, to record an operator observation or to test notification delivery. Each alert carries a severity level, an optional title and type string, and a flag indicating whether it has been dispatched to recipients.
+
+<Note>
+  All list responses return alerts ordered by `createdAt` descending, so the most recent alert is always first.
+</Note>
+
+---
+
+## Endpoints
+
+### List all alerts
+
+Retrieves every alert in the system.
+
+```bash
+GET /api/alerts
+```
+
+**Response**
+
+Returns an object with an `alerts` array.
+
+<ResponseField name="alerts" type="Alert[]" required>
+  Array of alert objects ordered by `createdAt` descending.
+
+  <Expandable title="Alert object fields">
+    <ResponseField name="id" type="number" required>
+      Auto-generated primary key.
+    </ResponseField>
+    <ResponseField name="title" type="string">
+      Short human-readable title for the alert.
+    </ResponseField>
+    <ResponseField name="message" type="string" required>
+      Full alert message describing the anomaly or event.
+    </ResponseField>
+    <ResponseField name="type" type="string">
+      Free-form category string (e.g. `"TEMPERATURE"`, `"HUMIDITY"`).
+    </ResponseField>
+    <ResponseField name="level" type="string" required>
+      Severity level. One of `INFO`, `WARNING`, or `CRITICAL`.
+    </ResponseField>
+    <ResponseField name="greenhouseId" type="number" required>
+      ID of the greenhouse that generated this alert.
+    </ResponseField>
+    <ResponseField name="sent" type="boolean" required>
+      Whether the alert has been dispatched to configured recipients.
+    </ResponseField>
+    <ResponseField name="read" type="boolean" required>
+      Whether the alert has been acknowledged. Defaults to `false`.
+    </ResponseField>
+    <ResponseField name="createdAt" type="string" required>
+      ISO-8601 timestamp of when the alert was created.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<CodeGroup>
+
+```bash Request
+curl http://localhost:8080/api/alerts
+```
+
+```json Response
+{
+  "alerts": [
+    {
+      "id": 42,
+      "title": "High temperature",
+      "message": "Temperature exceeded 35 °C in zone A.",
+      "type": "TEMPERATURE",
+      "level": "WARNING",
+      "greenhouseId": 3,
+      "sent": true,
+      "read": false,
+      "createdAt": "2024-06-15T14:32:00"
+    }
+  ]
+}
+```
+
+</CodeGroup>
+
+---
+
+### Create an alert
+
+Posts a new alert record. Use this to inject manual observations or to trigger notification delivery outside of the automated pipeline.
+
+```bash
+POST /api/alerts
+```
+
+**Request body**
+
+<ParamField body="message" type="string" required>
+  Full alert message describing the anomaly or event.
+</ParamField>
+
+<ParamField body="title" type="string">
+  Short human-readable title for the alert.
+</ParamField>
+
+<ParamField body="type" type="string">
+  Free-form category string (e.g. `"TEMPERATURE"`, `"HUMIDITY"`).
+</ParamField>
+
+<ParamField body="greenhouseId" type="number">
+  ID of the greenhouse this alert belongs to.
+</ParamField>
+
+<ParamField body="sent" type="boolean" default="false">
+  Whether the alert should be marked as already dispatched to recipients.
+</ParamField>
+
+<ParamField body="level" type="string" default="INFO">
+  Severity level. Accepted values:
+
+  | Value | Meaning |
+  |---|---|
+  | `INFO` | Informational, no action required. |
+  | `WARNING` | Condition requires attention. |
+  | `CRITICAL` | Immediate intervention needed. |
+
+  Invalid values are silently coerced to `INFO`.
+</ParamField>
+
+<CodeGroup>
+
+```bash Request
+curl -X POST http://localhost:8080/api/alerts \
+  -H "Content-Type: application/json" \
+  -d '{
+    "title": "Low humidity",
+    "message": "Relative humidity dropped below 40% in zone B.",
+    "type": "HUMIDITY",
+    "greenhouseId": 3,
+    "level": "WARNING",
+    "sent": false
+  }'
+```
+
+```json Response
+{
+  "id": 43,
+  "title": "Low humidity",
+  "message": "Relative humidity dropped below 40% in zone B.",
+  "type": "HUMIDITY",
+  "level": "WARNING",
+  "greenhouseId": 3,
+  "sent": false,
+  "read": false,
+  "createdAt": "2024-06-15T15:00:00"
+}
+```
+
+</CodeGroup>
+
+---
+
+### Mark an alert as read
+
+Acknowledges an alert by setting its `read` flag to `true`.
+
+```bash
+PUT /api/alerts/{id}/read
+```
+
+**Path parameters**
+
+<ParamField path="id" type="number" required>
+  The ID of the alert to acknowledge.
+</ParamField>
+
+Returns the updated alert object. Responds with `404 Not Found` if no alert with the given ID exists.
+
+<CodeGroup>
+
+```bash Request
+curl -X PUT http://localhost:8080/api/alerts/42/read
+```
+
+```json Response
+{
+  "id": 42,
+  "title": "High temperature",
+  "message": "Temperature exceeded 35 °C in zone A.",
+  "type": "TEMPERATURE",
+  "level": "WARNING",
+  "greenhouseId": 3,
+  "sent": true,
+  "read": true,
+  "createdAt": "2024-06-15T14:32:00"
+}
+```
+
+</CodeGroup>
+
+---
+
+### Delete an alert
+
+Permanently removes an alert record.
+
+```bash
+DELETE /api/alerts/{id}
+```
+
+**Path parameters**
+
+<ParamField path="id" type="number" required>
+  The ID of the alert to delete.
+</ParamField>
+
+Returns `{ "deleted": true }` on success. Responds with `404 Not Found` if the alert does not exist.
+
+<CodeGroup>
+
+```bash Request
+curl -X DELETE http://localhost:8080/api/alerts/42
+```
+
+```json Response
+{
+  "deleted": true
+}
+```
+
+</CodeGroup>

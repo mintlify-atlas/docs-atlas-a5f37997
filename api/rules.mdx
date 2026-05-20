@@ -1,0 +1,336 @@
+---
+title: "Rules API — sensor-to-actuator automation"
+description: "Define threshold-based automation rules that trigger actuators when a sensor reading crosses a configured condition in your AgroPulse greenhouse."
+---
+
+Rules are the automation engine of AgroPulse. Each rule watches a specific sensor type and fires an action — typically activating an actuator — when a live reading crosses a configured threshold. For example, you can define a rule that turns on an irrigation pump whenever soil moisture drops below 30%, or that activates a fan whenever temperature exceeds 35 °C. Rules are evaluated server-side each time a sensor reading is ingested.
+
+<Note>
+  The `condition` field uses short operator codes: `gt` (greater than), `lt` (less than), `gte` (greater than or equal), `lte` (less than or equal), and `eq` (equal). Values are stored and compared as `double` precision floats.
+</Note>
+
+---
+
+## Endpoints
+
+### GET /api/rules
+
+Returns all rules as a JSON array (not wrapped in an envelope object).
+
+**Response**
+
+A bare JSON array of rule objects.
+
+```bash example request
+curl http://localhost:8080/api/rules
+```
+
+```json example response
+[
+  {
+    "id": 1,
+    "name": "Low moisture pump trigger",
+    "sensor": "SOIL_MOISTURE",
+    "condition": "lt",
+    "conditionValue": 30.0,
+    "action": "activate_pump",
+    "actuatorId": 5,
+    "active": true,
+    "createdAt": "2024-03-10T09:00:00"
+  }
+]
+```
+
+---
+
+### POST /api/rules
+
+Creates a new automation rule.
+
+**Request body**
+
+<ParamField body="name" type="string" required>
+  Human-readable label for the rule, e.g. `"Low moisture pump trigger"`.
+</ParamField>
+
+<ParamField body="sensor" type="string" required>
+  The sensor type whose readings this rule evaluates. Use the same type string your sensors report, e.g. `SOIL_MOISTURE`, `TEMPERATURE`, `HUMIDITY`, `CO2`, `LIGHT`.
+</ParamField>
+
+<ParamField body="condition" type="string" required>
+  Comparison operator applied to incoming readings against `conditionValue`. See the condition reference below.
+</ParamField>
+
+<ParamField body="conditionValue" type="number" required>
+  Threshold value to compare against. Stored and evaluated as a double-precision float.
+</ParamField>
+
+<ParamField body="action" type="string">
+  Free-form string describing the action to perform when the condition is met, e.g. `"activate_pump"` or `"turn_on_heater"`. Interpreted by the action dispatcher.
+</ParamField>
+
+<ParamField body="actuatorId" type="number">
+  ID of the actuator to control when the rule fires. Must reference an existing actuator.
+</ParamField>
+
+<ParamField body="active" type="boolean" default="true">
+  Whether this rule is enabled and evaluated against incoming readings. Defaults to `true` on creation.
+</ParamField>
+
+**Condition values**
+
+<Note>
+  The `condition` field accepts the following operator strings:
+
+  | Value | Meaning | Fires when reading is… |
+  |---|---|---|
+  | `gt` | greater than | strictly above `conditionValue` |
+  | `lt` | less than | strictly below `conditionValue` |
+  | `gte` | greater than or equal | at or above `conditionValue` |
+  | `lte` | less than or equal | at or below `conditionValue` |
+  | `eq` | equal | exactly equal to `conditionValue` |
+</Note>
+
+**Response**
+
+Returns the created rule object.
+
+<CodeGroup>
+
+```bash create rule
+curl -X POST http://localhost:8080/api/rules \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Low moisture pump trigger",
+    "sensor": "SOIL_MOISTURE",
+    "condition": "lt",
+    "conditionValue": 30,
+    "action": "activate_pump",
+    "actuatorId": 5,
+    "active": true
+  }'
+```
+
+```json example response
+{
+  "id": 3,
+  "name": "Low moisture pump trigger",
+  "sensor": "SOIL_MOISTURE",
+  "condition": "lt",
+  "conditionValue": 30.0,
+  "action": "activate_pump",
+  "actuatorId": 5,
+  "active": true,
+  "createdAt": "2024-03-15T11:05:00"
+}
+```
+
+</CodeGroup>
+
+---
+
+### PUT /api/rules/{id}
+
+Updates one or more fields on an existing rule. Only fields present in the request body are changed; omitted fields retain their current values.
+
+**Path parameters**
+
+<ParamField path="id" type="number" required>
+  The rule's integer ID.
+</ParamField>
+
+**Request body**
+
+All body fields are optional. Include only the fields you want to change.
+
+<ParamField body="name" type="string">
+  New display name.
+</ParamField>
+
+<ParamField body="sensor" type="string">
+  New sensor type string to watch.
+</ParamField>
+
+<ParamField body="condition" type="string">
+  New comparison operator (`gt`, `lt`, `gte`, `lte`, or `eq`).
+</ParamField>
+
+<ParamField body="conditionValue" type="number">
+  New threshold value.
+</ParamField>
+
+<ParamField body="action" type="string">
+  New action string.
+</ParamField>
+
+<ParamField body="actuatorId" type="number">
+  Reassign the rule to a different actuator.
+</ParamField>
+
+<ParamField body="active" type="boolean">
+  Enable or disable the rule without deleting it.
+</ParamField>
+
+Returns the updated rule object. Returns `404 Not Found` if no rule exists with that ID.
+
+<CodeGroup>
+
+```bash update threshold
+curl -X PUT http://localhost:8080/api/rules/3 \
+  -H "Content-Type: application/json" \
+  -d '{"conditionValue": 25, "active": true}'
+```
+
+```bash disable rule
+curl -X PUT http://localhost:8080/api/rules/3 \
+  -H "Content-Type: application/json" \
+  -d '{"active": false}'
+```
+
+</CodeGroup>
+
+```json example response
+{
+  "id": 3,
+  "name": "Low moisture pump trigger",
+  "sensor": "SOIL_MOISTURE",
+  "condition": "lt",
+  "conditionValue": 25.0,
+  "action": "activate_pump",
+  "actuatorId": 5,
+  "active": true,
+  "createdAt": "2024-03-15T11:05:00"
+}
+```
+
+---
+
+### DELETE /api/rules/{id}
+
+Permanently removes a rule. The linked actuator is not affected.
+
+**Path parameters**
+
+<ParamField path="id" type="number" required>
+  The rule's integer ID.
+</ParamField>
+
+Returns `{"deleted": true}` on success. Returns `404 Not Found` if no rule exists with that ID.
+
+```bash example request
+curl -X DELETE http://localhost:8080/api/rules/3
+```
+
+```json example response
+{
+  "deleted": true
+}
+```
+
+---
+
+## Worked example: SOIL_MOISTURE &lt; 30 → activate actuator 5
+
+This example walks through creating a rule that turns on a pump (actuator ID 5) whenever soil moisture drops below 30%.
+
+<AccordionGroup>
+  <Accordion title="Step 1 — verify the actuator exists">
+
+```bash
+curl http://localhost:8080/api/actuators/5
+```
+
+Confirm the response includes `"type": "PUMP"` and `"active": true` before linking a rule to it.
+
+  </Accordion>
+
+  <Accordion title="Step 2 — create the rule">
+
+```bash
+curl -X POST http://localhost:8080/api/rules \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Soil moisture low — run pump",
+    "sensor": "SOIL_MOISTURE",
+    "condition": "lt",
+    "conditionValue": 30,
+    "action": "activate_pump",
+    "actuatorId": 5,
+    "active": true
+  }'
+```
+
+Note the `id` returned in the response. You will need it to update or delete the rule.
+
+  </Accordion>
+
+  <Accordion title="Step 3 — post a test sensor reading">
+
+Submit a reading below the threshold to trigger evaluation:
+
+```bash
+curl -X POST http://localhost:8080/api/readings \
+  -H "Content-Type: application/json" \
+  -d '{
+    "sensorType": "SOIL_MOISTURE",
+    "value": 22.5,
+    "greenhouseId": 3
+  }'
+```
+
+  </Accordion>
+
+  <Accordion title="Step 4 — confirm actuator status changed">
+
+```bash
+curl http://localhost:8080/api/actuators/5
+```
+
+Expect `"status": "ON"` if the rule evaluation and actuator control pipeline are working correctly.
+
+  </Accordion>
+</AccordionGroup>
+
+<Tip>
+  The fastest way to confirm a rule is working end-to-end is to post a sensor reading that deliberately crosses the threshold, then immediately fetch the target actuator and check its `status` field. If `status` has moved to `ON` (or `OFF`, depending on your rule), the automation pipeline is functioning correctly.
+</Tip>
+
+---
+
+## The rule object
+
+<ResponseField name="id" type="number" required>
+  Auto-generated integer primary key.
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  Human-readable label for the rule.
+</ResponseField>
+
+<ResponseField name="sensor" type="string">
+  The sensor type string this rule monitors, e.g. `SOIL_MOISTURE`, `TEMPERATURE`.
+</ResponseField>
+
+<ResponseField name="condition" type="string">
+  Comparison operator: `gt`, `lt`, `gte`, `lte`, or `eq`.
+</ResponseField>
+
+<ResponseField name="conditionValue" type="number">
+  Threshold value as a double-precision float.
+</ResponseField>
+
+<ResponseField name="action" type="string">
+  Action descriptor string passed to the action dispatcher when the rule fires.
+</ResponseField>
+
+<ResponseField name="actuatorId" type="number">
+  ID of the actuator to control when this rule fires.
+</ResponseField>
+
+<ResponseField name="active" type="boolean">
+  Whether this rule is currently enabled. Disabled rules are not evaluated. Defaults to `true`.
+</ResponseField>
+
+<ResponseField name="createdAt" type="string">
+  ISO-8601 timestamp of when the rule was created.
+</ResponseField>

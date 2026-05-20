@@ -1,0 +1,118 @@
+---
+title: "Configure greenhouse alert recipients"
+description: "Set up per-greenhouse email and WhatsApp notification recipients so the right people are notified when sensor thresholds are breached or rules fire."
+---
+
+AgroPulse can notify people by email and WhatsApp when alerts are triggered in a greenhouse. Recipients are scoped to a single greenhouse — each greenhouse maintains its own list, so you can configure different contacts for different sites. A recipient can receive email notifications, WhatsApp messages via CallMeBot, or both, depending on which fields you provide.
+
+<Tip>
+  Start by adding a single recipient (yourself) and trigger a test alert before rolling out notifications to your full team. This confirms your email address and CallMeBot API key are working before you add everyone else.
+</Tip>
+
+## Adding recipients
+
+<Tabs>
+  <Tab title="Email recipient">
+    Post to `/api/greenhouses/{id}/alert-recipients` with a `name` and `email`. The `active` field defaults to `true` so the recipient receives notifications immediately.
+
+    ```bash
+    curl -s -X POST http://localhost:8080/api/greenhouses/1/alert-recipients \
+      -H "Content-Type: application/json" \
+      -d '{
+        "name": "María García",
+        "email": "maria.garcia@example.com"
+      }'
+    ```
+
+    ```json
+    {
+      "id": 4,
+      "greenhouseId": 1,
+      "name": "María García",
+      "email": "maria.garcia@example.com",
+      "phone": null,
+      "callmebotApikey": null,
+      "active": true
+    }
+    ```
+  </Tab>
+
+  <Tab title="WhatsApp recipient">
+    To send WhatsApp notifications, include both `phone` (in international format, e.g. `+34612345678`) and `callmebotApikey`. AgroPulse uses the CallMeBot gateway to deliver messages to the recipient's WhatsApp account.
+
+    ```bash
+    curl -s -X POST http://localhost:8080/api/greenhouses/1/alert-recipients \
+      -H "Content-Type: application/json" \
+      -d '{
+        "name": "Carlos López",
+        "phone": "+34612345678",
+        "callmebotApikey": "123456"
+      }'
+    ```
+
+    ```json
+    {
+      "id": 5,
+      "greenhouseId": 1,
+      "name": "Carlos López",
+      "email": null,
+      "phone": "+34612345678",
+      "callmebotApikey": "123456",
+      "active": true
+    }
+    ```
+
+    <Warning>
+      Each WhatsApp recipient must obtain their own CallMeBot API key by sending a WhatsApp message to the CallMeBot number at [api.callmebot.com](https://api.callmebot.com). AgroPulse does not generate or manage these keys — you must collect them from each user individually and store them here.
+    </Warning>
+
+    You can also provide both `email` and `phone`/`callmebotApikey` on the same recipient to receive notifications through both channels.
+  </Tab>
+</Tabs>
+
+## Listing recipients for a greenhouse
+
+```bash
+curl "http://localhost:8080/api/greenhouses/1/alert-recipients"
+```
+
+```json
+{
+  "recipients": [
+    {
+      "id": 4,
+      "greenhouseId": 1,
+      "name": "María García",
+      "email": "maria.garcia@example.com",
+      "phone": null,
+      "callmebotApikey": null,
+      "active": true
+    },
+    {
+      "id": 5,
+      "greenhouseId": 1,
+      "name": "Carlos López",
+      "email": null,
+      "phone": "+34612345678",
+      "callmebotApikey": "123456",
+      "active": true
+    }
+  ]
+}
+```
+
+## Removing a recipient
+
+Delete a recipient by ID. You must also supply the greenhouse ID in the path — the API verifies that the recipient belongs to that greenhouse before deleting.
+
+```bash
+curl -s -X DELETE http://localhost:8080/api/greenhouses/1/alert-recipients/5
+```
+
+Response: `{"deleted": true}`
+
+If the `recipientId` does not belong to the specified greenhouse, the API returns `404 Not Found`.
+
+## Access control
+
+Only the greenhouse owner or an `ADMIN` user can add or remove alert recipients. Requests from other users will receive a `403 Forbidden` response.

@@ -1,0 +1,117 @@
+---
+title: "POST /api/auth/register — create a new account"
+description: "Register a new AgroPulse user with a username and password. BCrypt hashes the password before storage. New accounts always start with the OPERATOR role."
+---
+
+The register endpoint creates a new user account using a username and password. Passwords are hashed with BCrypt before storage — the plain-text value is never persisted. If `fullName` is omitted it defaults to the provided `username`. All accounts created through this endpoint are assigned the `OPERATOR` role; role elevation must be performed separately by an admin.
+
+<Note>
+  Usernames must be unique across the system. If the username is already taken, the endpoint returns `409 Conflict`.
+</Note>
+
+## Request body
+
+<ParamField body="username" type="string" required>
+  Unique identifier for the account. Must be between 3 and 50 characters.
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  Plain-text password. Must be at least 6 characters. Stored as a BCrypt hash.
+</ParamField>
+
+<ParamField body="fullName" type="string">
+  The user's display name. Defaults to `username` when not supplied.
+</ParamField>
+
+<ParamField body="email" type="string">
+  A valid email address. Optional, but must be a well-formed address if provided.
+</ParamField>
+
+## Response
+
+A `200 OK` response returns the newly created user object.
+
+<ResponseField name="id" type="number" required>
+  Auto-incremented integer primary key.
+</ResponseField>
+
+<ResponseField name="username" type="string" required>
+  The username provided in the request.
+</ResponseField>
+
+<ResponseField name="fullName" type="string" required>
+  The display name. Equals `username` if `fullName` was not supplied.
+</ResponseField>
+
+<ResponseField name="email" type="string">
+  The email address provided in the request, or `null` if omitted.
+</ResponseField>
+
+<ResponseField name="phone" type="string">
+  Always `null` for newly registered accounts.
+</ResponseField>
+
+<ResponseField name="avatar" type="string">
+  Always `null` for newly registered accounts.
+</ResponseField>
+
+<ResponseField name="role" type="string" required>
+  Always `OPERATOR` for self-registered accounts.
+</ResponseField>
+
+<ResponseField name="active" type="boolean" required>
+  Always `true` for newly created accounts.
+</ResponseField>
+
+<ResponseField name="createdAt" type="string" required>
+  ISO 8601 datetime when the account was created.
+</ResponseField>
+
+<ResponseField name="greenhouseIds" type="number[]" required>
+  Always an empty array for newly registered accounts.
+</ResponseField>
+
+## Error responses
+
+| Status | `error` value      | Cause                                       |
+| ------ | ------------------ | ------------------------------------------- |
+| `409`  | `El usuario ya existe` | A user with the provided `username` already exists. |
+
+## Example
+
+```bash
+curl --request POST \
+  --url http://localhost:8080/api/auth/register \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "username": "jane_doe",
+    "password": "mySecurePass1",
+    "fullName": "Jane Doe",
+    "email": "jane@example.com"
+  }'
+```
+
+### Success response
+
+```json
+{
+  "id": 7,
+  "username": "jane_doe",
+  "fullName": "Jane Doe",
+  "email": "jane@example.com",
+  "phone": null,
+  "avatar": null,
+  "role": "OPERATOR",
+  "active": true,
+  "createdAt": "2024-03-15T11:05:00",
+  "greenhouseIds": []
+}
+```
+
+### Error response
+
+```json
+{
+  "error": "El usuario ya existe"
+}
+```

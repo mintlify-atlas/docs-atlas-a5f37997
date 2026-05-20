@@ -1,0 +1,312 @@
+---
+title: "Tickets API — support and issue tracking"
+description: "Create and manage support tickets for greenhouse issues. Track status and priority from initial report through resolution and closure."
+---
+
+The tickets API provides a lightweight issue-tracking layer inside AgroPulse. Operators can open tickets to report hardware faults, calibration problems, or any operational issue that requires follow-up. Each ticket is linked to the user who created it and moves through a defined lifecycle from `OPEN` to `IN_PROGRESS` to `CLOSED`. Priority levels help teams triage work across multiple greenhouses.
+
+---
+
+## Status and priority values
+
+**Status**
+
+| Value | Meaning |
+|---|---|
+| `OPEN` | Newly created, not yet assigned. Default on creation. |
+| `IN_PROGRESS` | Being actively worked on. |
+| `CLOSED` | Resolved and no further action required. |
+
+**Priority**
+
+| Value | Meaning |
+|---|---|
+| `LOW` | Non-urgent issue, can be addressed in normal workflow. |
+| `MEDIUM` | Should be addressed soon. Default on creation. |
+| `HIGH` | Requires prompt attention. |
+
+---
+
+## Endpoints
+
+### List all tickets
+
+Retrieves every ticket in the system as a flat JSON array.
+
+```bash
+GET /api/tickets
+```
+
+**Response**
+
+Returns a JSON array of ticket objects (not wrapped in an envelope object).
+
+<ResponseField name="[].id" type="number" required>
+  Auto-generated primary key.
+</ResponseField>
+
+<ResponseField name="[].title" type="string" required>
+  Short description of the issue.
+</ResponseField>
+
+<ResponseField name="[].description" type="string">
+  Full details of the issue.
+</ResponseField>
+
+<ResponseField name="[].status" type="string" required>
+  Current lifecycle state. One of `OPEN`, `IN_PROGRESS`, or `CLOSED`.
+</ResponseField>
+
+<ResponseField name="[].priority" type="string" required>
+  Urgency level. One of `LOW`, `MEDIUM`, or `HIGH`.
+</ResponseField>
+
+<ResponseField name="[].userId" type="number">
+  ID of the user who filed the ticket.
+</ResponseField>
+
+<ResponseField name="[].userName" type="string">
+  Display name of the user who filed the ticket.
+</ResponseField>
+
+<ResponseField name="[].createdAt" type="string" required>
+  ISO-8601 timestamp of when the ticket was created.
+</ResponseField>
+
+<ResponseField name="[].updatedAt" type="string" required>
+  ISO-8601 timestamp of the last update to the ticket.
+</ResponseField>
+
+<CodeGroup>
+
+```bash Request
+curl http://localhost:8080/api/tickets
+```
+
+```json Response
+[
+  {
+    "id": 12,
+    "title": "Temperature sensor unresponsive in zone C",
+    "description": "Sensor node 4 has not reported data for 6 hours.",
+    "status": "OPEN",
+    "priority": "HIGH",
+    "userId": 5,
+    "userName": "Ana Martínez",
+    "createdAt": "2024-06-15T09:00:00",
+    "updatedAt": "2024-06-15T09:00:00"
+  }
+]
+```
+
+</CodeGroup>
+
+---
+
+### Create a ticket
+
+Opens a new support ticket.
+
+```bash
+POST /api/tickets
+```
+
+**Request body**
+
+<ParamField body="title" type="string" required>
+  Short description of the issue.
+</ParamField>
+
+<ParamField body="description" type="string">
+  Full details of the issue. Stored as free-form text with no length limit.
+</ParamField>
+
+<ParamField body="status" type="string" default="OPEN">
+  Initial lifecycle state. Accepted values: `OPEN`, `IN_PROGRESS`, `CLOSED`.
+</ParamField>
+
+<ParamField body="priority" type="string" default="MEDIUM">
+  Urgency level. Accepted values: `LOW`, `MEDIUM`, `HIGH`.
+</ParamField>
+
+<ParamField body="userId" type="number">
+  ID of the user filing the ticket.
+</ParamField>
+
+<ParamField body="userName" type="string">
+  Display name of the user filing the ticket.
+</ParamField>
+
+<CodeGroup>
+
+```bash Request
+curl -X POST http://localhost:8080/api/tickets \
+  -H "Content-Type: application/json" \
+  -d '{
+    "title": "Irrigation pump failure",
+    "description": "Pump P-02 stopped responding after the power outage on June 14.",
+    "priority": "HIGH",
+    "userId": 5,
+    "userName": "Ana Martínez"
+  }'
+```
+
+```json Response
+{
+  "id": 13,
+  "title": "Irrigation pump failure",
+  "description": "Pump P-02 stopped responding after the power outage on June 14.",
+  "status": "OPEN",
+  "priority": "HIGH",
+  "userId": 5,
+  "userName": "Ana Martínez",
+  "createdAt": "2024-06-15T10:15:00",
+  "updatedAt": "2024-06-15T10:15:00"
+}
+```
+
+</CodeGroup>
+
+---
+
+### Get a single ticket
+
+Retrieves one ticket by its ID.
+
+```bash
+GET /api/tickets/{id}
+```
+
+**Path parameters**
+
+<ParamField path="id" type="number" required>
+  The ID of the ticket to retrieve.
+</ParamField>
+
+Returns the ticket object on success. Returns `404 Not Found` if no ticket with that ID exists.
+
+<CodeGroup>
+
+```bash Request
+curl http://localhost:8080/api/tickets/13
+```
+
+```json Response
+{
+  "id": 13,
+  "title": "Irrigation pump failure",
+  "description": "Pump P-02 stopped responding after the power outage on June 14.",
+  "status": "OPEN",
+  "priority": "HIGH",
+  "userId": 5,
+  "userName": "Ana Martínez",
+  "createdAt": "2024-06-15T10:15:00",
+  "updatedAt": "2024-06-15T10:15:00"
+}
+```
+
+</CodeGroup>
+
+---
+
+### Update a ticket
+
+Performs a partial update on an existing ticket. Only fields included in the request body are changed; omitted fields retain their current values.
+
+```bash
+PUT /api/tickets/{id}
+```
+
+**Path parameters**
+
+<ParamField path="id" type="number" required>
+  The ID of the ticket to update.
+</ParamField>
+
+**Request body**
+
+<ParamField body="title" type="string">
+  Updated short description.
+</ParamField>
+
+<ParamField body="description" type="string">
+  Updated full details.
+</ParamField>
+
+<ParamField body="status" type="string">
+  New lifecycle state. Accepted values: `OPEN`, `IN_PROGRESS`, `CLOSED`.
+</ParamField>
+
+<ParamField body="priority" type="string">
+  New urgency level. Accepted values: `LOW`, `MEDIUM`, `HIGH`.
+</ParamField>
+
+<ParamField body="userId" type="number">
+  Updated user ID.
+</ParamField>
+
+<ParamField body="userName" type="string">
+  Updated user display name.
+</ParamField>
+
+The `updatedAt` timestamp is set to the current server time automatically on every successful update.
+
+<CodeGroup>
+
+```bash Request
+curl -X PUT http://localhost:8080/api/tickets/13 \
+  -H "Content-Type: application/json" \
+  -d '{
+    "status": "IN_PROGRESS"
+  }'
+```
+
+```json Response
+{
+  "id": 13,
+  "title": "Irrigation pump failure",
+  "description": "Pump P-02 stopped responding after the power outage on June 14.",
+  "status": "IN_PROGRESS",
+  "priority": "HIGH",
+  "userId": 5,
+  "userName": "Ana Martínez",
+  "createdAt": "2024-06-15T10:15:00",
+  "updatedAt": "2024-06-15T11:30:00"
+}
+```
+
+</CodeGroup>
+
+Returns `404 Not Found` if no ticket with the given ID exists.
+
+---
+
+### Delete a ticket
+
+Permanently removes a ticket record.
+
+```bash
+DELETE /api/tickets/{id}
+```
+
+**Path parameters**
+
+<ParamField path="id" type="number" required>
+  The ID of the ticket to delete.
+</ParamField>
+
+Returns `{ "deleted": true }` on success. Returns `404 Not Found` if the ticket does not exist.
+
+<CodeGroup>
+
+```bash Request
+curl -X DELETE http://localhost:8080/api/tickets/13
+```
+
+```json Response
+{
+  "deleted": true
+}
+```
+
+</CodeGroup>

@@ -1,0 +1,331 @@
+---
+title: "Actuators API — control greenhouse devices"
+description: "Create, read, update, and delete actuators (pumps, fans, heaters, and more) wired to ESP32 GPIO pins in your AgroPulse greenhouse."
+---
+
+Actuators represent the physical devices — pumps, fans, heaters, lights, valves, and irrigation systems — that AgroPulse controls in response to sensor readings or automation rules. Each actuator is linked to a greenhouse, optionally mapped to a GPIO pin on an ESP32 device, and carries a live `status` field (`ON`, `OFF`, or `AUTO`) that the firmware reads to drive its output.
+
+<Note>
+  `POST /api/actuators` performs an **upsert**: if an actuator already exists with the same `type`, `gpioPin`, and `greenhouseId`, the API updates that record instead of creating a duplicate. This keeps firmware boot-time registration idempotent.
+</Note>
+
+---
+
+## Actuator types
+
+The `type` field must be one of the following string values, drawn from the `ActuatorType` enum:
+
+| Value | Description |
+|---|---|
+| `FAN` | Ventilation fan |
+| `PUMP` | Water or nutrient pump |
+| `HEATER` | Heating element |
+| `LIGHTS` | Grow lights |
+| `VENTILATION` | Roof vent or louvre motor |
+| `IRRIGATION` | Drip or sprinkler irrigation head |
+
+---
+
+## Endpoints
+
+### GET /api/actuators
+
+Returns all actuators. Pass `greenhouseId` to scope the response to a single greenhouse.
+
+**Query parameters**
+
+<ParamField query="greenhouseId" type="number">
+  Filter results to actuators belonging to this greenhouse ID. Omit to return all actuators across all greenhouses.
+</ParamField>
+
+**Response**
+
+The response is a JSON object with a single `actuators` key containing an array.
+
+<ResponseField name="actuators" type="object[]">
+  Array of actuator objects. See the [actuator object](#the-actuator-object) section for field definitions.
+</ResponseField>
+
+<CodeGroup>
+
+```bash all actuators
+curl http://localhost:8080/api/actuators
+```
+
+```bash filter by greenhouse
+curl "http://localhost:8080/api/actuators?greenhouseId=3"
+```
+
+</CodeGroup>
+
+```json example response
+{
+  "actuators": [
+    {
+      "id": 1,
+      "name": "Main pump",
+      "type": "PUMP",
+      "status": "OFF",
+      "greenhouseId": 3,
+      "active": true,
+      "gpioPin": 14,
+      "activeLow": true,
+      "deviceSource": "esp32-gh3-01",
+      "createdAt": "2024-03-12T08:00:00"
+    }
+  ]
+}
+```
+
+---
+
+### POST /api/actuators
+
+Creates a new actuator, or updates an existing one if `type` + `gpioPin` + `greenhouseId` match a record already in the database.
+
+**Request body**
+
+<ParamField body="name" type="string" required>
+  Human-readable label for the actuator, e.g. `"Row-2 irrigation valve"`.
+</ParamField>
+
+<ParamField body="type" type="string" required>
+  Actuator category. Must be one of `FAN`, `PUMP`, `HEATER`, `LIGHTS`, `VENTILATION`, or `IRRIGATION`.
+</ParamField>
+
+<ParamField body="greenhouseId" type="number" required>
+  ID of the greenhouse this actuator belongs to. Required for the upsert lookup.
+</ParamField>
+
+<ParamField body="gpioPin" type="number">
+  GPIO pin number on the ESP32 that drives this actuator. Required for the upsert lookup; must be `>= 0`.
+</ParamField>
+
+<ParamField body="status" type="string" default="OFF">
+  Initial operating state. Accepted values: `ON`, `OFF`, `AUTO`.
+</ParamField>
+
+<ParamField body="active" type="boolean" default="true">
+  Whether this actuator is enabled and visible to the automation engine. Defaults to `true` on creation.
+</ParamField>
+
+<ParamField body="activeLow" type="boolean" default="false">
+  Set to `true` for relay modules wired active-low (e.g. HW-383 relay boards), where a `LOW` GPIO signal turns the relay **on**. When `true`, the firmware inverts the output signal before driving the pin.
+</ParamField>
+
+<ParamField body="deviceSource" type="string">
+  Identifier of the ESP32 device that owns this GPIO pin, e.g. `"esp32-gh3-01"`. Used to route commands to the correct device when multiple microcontrollers share a greenhouse.
+</ParamField>
+
+**Response**
+
+Returns the created or updated actuator object directly (not wrapped in an envelope).
+
+<CodeGroup>
+
+```bash create actuator
+curl -X POST http://localhost:8080/api/actuators \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Row-2 irrigation valve",
+    "type": "IRRIGATION",
+    "greenhouseId": 3,
+    "gpioPin": 18,
+    "activeLow": true,
+    "deviceSource": "esp32-gh3-01"
+  }'
+```
+
+```bash idempotent upsert
+curl -X POST http://localhost:8080/api/actuators \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Row-2 irrigation valve (updated label)",
+    "type": "IRRIGATION",
+    "greenhouseId": 3,
+    "gpioPin": 18,
+    "status": "ON"
+  }'
+```
+
+</CodeGroup>
+
+```json example response
+{
+  "id": 7,
+  "name": "Row-2 irrigation valve",
+  "type": "IRRIGATION",
+  "status": "OFF",
+  "greenhouseId": 3,
+  "active": true,
+  "gpioPin": 18,
+  "activeLow": true,
+  "deviceSource": "esp32-gh3-01",
+  "createdAt": "2024-03-15T10:22:00"
+}
+```
+
+---
+
+### GET /api/actuators/{id}
+
+Returns a single actuator by its database ID.
+
+**Path parameters**
+
+<ParamField path="id" type="number" required>
+  The actuator's integer ID.
+</ParamField>
+
+Returns `404 Not Found` if no actuator exists with that ID.
+
+```bash example request
+curl http://localhost:8080/api/actuators/7
+```
+
+---
+
+### PUT /api/actuators/{id}
+
+Updates one or more fields on an existing actuator. Only fields present in the request body are changed; omitted fields retain their current values.
+
+<Warning>
+  This endpoint enforces ownership. If the authenticated user does not own the actuator, the server returns `403 Forbidden` with `{"error": "No tienes permiso para modificar este actuador"}`.
+</Warning>
+
+**Path parameters**
+
+<ParamField path="id" type="number" required>
+  The actuator's integer ID.
+</ParamField>
+
+**Request body**
+
+All body fields are optional. Include only the fields you want to change.
+
+<ParamField body="name" type="string">
+  New display name.
+</ParamField>
+
+<ParamField body="type" type="string">
+  New actuator type. Must be a valid `ActuatorType` value.
+</ParamField>
+
+<ParamField body="status" type="string">
+  New operating state: `ON`, `OFF`, or `AUTO`.
+</ParamField>
+
+<ParamField body="greenhouseId" type="number">
+  Reassign the actuator to a different greenhouse.
+</ParamField>
+
+<ParamField body="active" type="boolean">
+  Enable or disable the actuator.
+</ParamField>
+
+<ParamField body="gpioPin" type="number">
+  Reassign the GPIO pin.
+</ParamField>
+
+<ParamField body="activeLow" type="boolean">
+  Change the active-low wiring flag.
+</ParamField>
+
+<ParamField body="deviceSource" type="string">
+  Change the owning ESP32 device identifier.
+</ParamField>
+
+Returns the updated actuator object. Returns `404` if the ID does not exist, `403` if the caller does not own the record.
+
+```bash example request
+curl -X PUT http://localhost:8080/api/actuators/7 \
+  -H "Content-Type: application/json" \
+  -d '{"status": "ON", "active": true}'
+```
+
+```json example response
+{
+  "id": 7,
+  "name": "Row-2 irrigation valve",
+  "type": "IRRIGATION",
+  "status": "ON",
+  "greenhouseId": 3,
+  "active": true,
+  "gpioPin": 18,
+  "activeLow": true,
+  "deviceSource": "esp32-gh3-01",
+  "createdAt": "2024-03-15T10:22:00"
+}
+```
+
+---
+
+### DELETE /api/actuators/{id}
+
+Permanently removes an actuator record.
+
+<Warning>
+  Deletion is irreversible. Any automation rules that reference this actuator by `actuatorId` will reference a non-existent device. Clean up associated rules before deleting.
+</Warning>
+
+**Path parameters**
+
+<ParamField path="id" type="number" required>
+  The actuator's integer ID.
+</ParamField>
+
+Returns `{"deleted": true}` on success, `404` if not found, `403` if the caller does not own the record.
+
+```bash example request
+curl -X DELETE http://localhost:8080/api/actuators/7
+```
+
+```json example response
+{
+  "deleted": true
+}
+```
+
+---
+
+## The actuator object
+
+<ResponseField name="id" type="number" required>
+  Auto-generated integer primary key.
+</ResponseField>
+
+<ResponseField name="name" type="string" required>
+  Human-readable label.
+</ResponseField>
+
+<ResponseField name="type" type="string">
+  Actuator category string: `FAN`, `PUMP`, `HEATER`, `LIGHTS`, `VENTILATION`, or `IRRIGATION`.
+</ResponseField>
+
+<ResponseField name="status" type="string">
+  Current operating state: `ON`, `OFF`, or `AUTO`. Defaults to `OFF` on creation.
+</ResponseField>
+
+<ResponseField name="greenhouseId" type="number">
+  ID of the greenhouse this actuator belongs to.
+</ResponseField>
+
+<ResponseField name="active" type="boolean">
+  Whether the actuator is enabled. Defaults to `true`.
+</ResponseField>
+
+<ResponseField name="gpioPin" type="number">
+  GPIO pin number on the controlling ESP32. `null` if not mapped to hardware.
+</ResponseField>
+
+<ResponseField name="activeLow" type="boolean">
+  `true` if the relay or driver is wired active-low. The firmware inverts the pin signal when this flag is set.
+</ResponseField>
+
+<ResponseField name="deviceSource" type="string">
+  Identifier of the ESP32 that controls this actuator's GPIO pin. `null` if not assigned.
+</ResponseField>
+
+<ResponseField name="createdAt" type="string">
+  ISO-8601 timestamp of when the record was first created.
+</ResponseField>

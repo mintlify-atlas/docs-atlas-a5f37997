@@ -1,81 +1,210 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
-icon: 'rocket'
+title: "AgroPulse quickstart: build, run, and send data"
+description: "Clone, build, and run AgroPulse in under five minutes. Register a user, create a greenhouse, and post your first sensor reading in six steps."
 ---
 
-## Get started in three steps
+AgroPulse is a Spring Boot 3 REST API that accepts sensor data over HTTP, detects anomalies automatically, and fires alerts via email and WhatsApp. This guide walks you through everything from cloning the repository to posting your first reading against a running local instance.
 
-Get your documentation site running locally and make your first customization.
+<Note>
+  All endpoints are served under the `/api` context path. The default local base URL is `http://localhost:8080/api`.
+</Note>
 
-### Step 1: Set up your local environment
+<Steps>
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+<Step title="Clone and build">
 
-### Step 2: Deploy your changes
+Clone the repository and build a runnable JAR. You can use Maven directly or build a Docker image — both produce the same artifact.
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+<CodeGroup>
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+```bash Maven
+git clone https://github.com/your-org/backend-AgroPulse.git
+cd backend-AgroPulse
+./mvnw clean package -DskipTests
+```
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+```bash Docker
+git clone https://github.com/your-org/backend-AgroPulse.git
+cd backend-AgroPulse
+docker build -t agropulse-backend:latest .
+```
 
-### Step 3: Go live
+</CodeGroup>
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+The Maven build produces a JAR in `target/`. The Docker build uses a two-stage process: it compiles with `maven:3.9.6-eclipse-temurin-17` and packages the result into a minimal `eclipse-temurin:17-jre-jammy` runtime image.
+
+</Step>
+
+<Step title="Set environment variables">
+
+Copy `.env.example` to `.env` and fill in the required values. For local development the only mandatory variable is `JWT_SECRET` — all others have safe defaults.
+
+```bash
+cp .env.example .env
+```
+
+Edit `.env`:
+
+```properties
+# Origins your frontend runs on (comma-separated)
+CORS_ALLOWED_ORIGINS=http://localhost:5173
+
+# Long, random string — used to sign JWT tokens
+JWT_SECRET=replace-me-with-a-long-random-string
+
+# Token lifetime in milliseconds (default: 86400000 = 24 h)
+JWT_EXPIRATION_MS=86400000
+```
+
+<Note>
+  The database defaults to SQLite (`agropulse.db` in the working directory). No database setup is required for local development.
+</Note>
+
+</Step>
+
+<Step title="Run the application">
+
+Start the server with Maven or Docker:
+
+<CodeGroup>
+
+```bash Maven
+./mvnw spring-boot:run
+```
+
+```bash Docker
+docker run --rm \
+  -p 8080:8080 \
+  -e JWT_SECRET=replace-me-with-a-long-random-string \
+  -e CORS_ALLOWED_ORIGINS=http://localhost:5173 \
+  agropulse-backend:latest
+```
+
+</CodeGroup>
+
+Once the application starts you should see Spring Boot's startup banner. The API is ready when the log shows `Started` on port `8080`.
+
+Verify the server is up:
+
+```bash
+curl http://localhost:8080/api/auth/me
+# {"error":"No autenticado"}  ← 401 is expected here
+```
+
+</Step>
+
+<Step title="Register a user">
+
+Create an account by posting to `/api/auth/register`. The `username` field must be unique.
+
+```bash
+curl -s -X POST http://localhost:8080/api/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{
+    "username": "alice",
+    "password": "s3cr3t!",
+    "fullName": "Alice Grower",
+    "email": "alice@example.com"
+  }'
+```
+
+A successful response returns the new user object (password is never included):
+
+```json
+{
+  "id": 1,
+  "username": "alice",
+  "fullName": "Alice Grower",
+  "email": "alice@example.com",
+  "role": "OPERATOR",
+  "active": true,
+  "createdAt": "2026-05-20T10:00:00",
+  "greenhouseIds": []
+}
+```
+
+</Step>
+
+<Step title="Create a greenhouse">
+
+Post to `/api/greenhouses` with at least a `name`. Optional fields include `location`, `description`, `latitude`, and `longitude`.
+
+```bash
+curl -s -X POST http://localhost:8080/api/greenhouses \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Greenhouse Alpha",
+    "location": "Block A, North Farm",
+    "description": "Main tomato greenhouse",
+    "ownerId": 1
+  }'
+```
+
+The response includes the auto-assigned `id` you will use in the next step:
+
+```json
+{
+  "id": 1,
+  "name": "Greenhouse Alpha",
+  "location": "Block A, North Farm",
+  "description": "Main tomato greenhouse",
+  "ownerId": 1,
+  "active": true
+}
+```
+
+</Step>
+
+<Step title="Post a sensor reading">
+
+Send a reading to `/api/readings`. If you omit `sensorId` (or set it to `0`) and supply `greenhouseId` and `sensorType`, AgroPulse auto-registers the sensor for you.
+
+```bash
+curl -s -X POST http://localhost:8080/api/readings \
+  -H "Content-Type: application/json" \
+  -d '{
+    "greenhouseId": 1,
+    "sensorType": "TEMPERATURE",
+    "value": 24.5,
+    "source": "esp32-node-01"
+  }'
+```
+
+The API returns the persisted reading and immediately runs it through anomaly detection:
+
+```json
+{
+  "id": 1,
+  "sensorId": 1,
+  "greenhouseId": 1,
+  "sensorType": "TEMPERATURE",
+  "value": 24.5,
+  "source": "esp32-node-01",
+  "timestamp": "2026-05-20T10:01:00"
+}
+```
+
+<Note>
+  Valid `sensorType` values include `TEMPERATURE`, `HUMIDITY`, `SOIL_MOISTURE`, `CO2`, `PH`, `LIGHT`, and `WIND_SPEED`.
+</Note>
+
+</Step>
+
+</Steps>
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Deploy to production" icon="server" href="/deployment">
+    Switch from SQLite to PostgreSQL and run AgroPulse on Render or any Docker host.
+  </Card>
+  <Card title="API reference" icon="code" href="/api/auth/login">
+    Explore every endpoint — sensors, greenhouses, readings, alerts, and automation rules.
+  </Card>
+  <Card title="Connecting devices" icon="microchip" href="/guides/connecting-devices">
+    Send readings from ESP32 or any HTTP-capable device.
+  </Card>
+  <Card title="Anomaly detection" icon="triangle-exclamation" href="/concepts/anomaly-detection">
+    Understand how AgroPulse flags out-of-range values and stuck sensors.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

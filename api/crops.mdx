@@ -1,0 +1,338 @@
+---
+title: "Crops API — track crop lifecycle stages"
+description: "Create, update, and manage crops with environmental thresholds, and advance or clone them through their full growing lifecycle stages."
+---
+
+The Crops API lets you define and track the crops cultivated in AgroPulse greenhouses. Each crop record captures the species, variety, optimal temperature and humidity ranges, soil moisture thresholds, planting date, and the crop's current lifecycle stage. Lifecycle progression is modelled as an ordered state machine (`SEEDING → GROWING → FLOWERING → HARVESTING → DORMANT`), and the API exposes dedicated endpoints to advance a crop to the next stage and to clone an existing crop into a new cycle.
+
+<Note>
+  Crops are intended to be associated with a greenhouse in your application logic. While the `crops` table does not enforce a foreign key to `greenhouses` at the API level, sensor alert thresholds and IoT monitoring rules in AgroPulse are evaluated relative to the crop's `tempMin`/`tempMax`, `humidityMin`/`humidityMax`, and `soilMoistureMin`/`soilMoistureMax` fields.
+</Note>
+
+## Crop lifecycle stages
+
+The `currentStage` field is an enum with the following ordered values:
+
+| Stage | Description |
+|---|---|
+| `SEEDING` | Germination / initial sowing — the default stage for a new crop. |
+| `GROWING` | Vegetative growth phase. |
+| `FLOWERING` | Flowering and pollination phase. |
+| `HARVESTING` | Active harvest phase. |
+| `DORMANT` | Off-season rest or dormancy period. |
+
+Use `POST /api/crops/{id}/advance` to move a crop forward to the next stage in this sequence.
+
+<AccordionGroup>
+
+  <Accordion title="GET /api/crops — List all crops">
+    Returns every crop in the system, regardless of active status.
+
+    **Response** — array of crop objects.
+
+    <ResponseField name="id" type="integer">Unique crop identifier.</ResponseField>
+    <ResponseField name="name" type="string">Crop name (e.g. `"Tomate"`).</ResponseField>
+    <ResponseField name="variety" type="string">Cultivar or variety (e.g. `"Cherry"`).</ResponseField>
+    <ResponseField name="tempMin" type="number">Minimum optimal temperature in °C.</ResponseField>
+    <ResponseField name="tempMax" type="number">Maximum optimal temperature in °C.</ResponseField>
+    <ResponseField name="humidityMin" type="number">Minimum optimal relative humidity in %.</ResponseField>
+    <ResponseField name="humidityMax" type="number">Maximum optimal relative humidity in %.</ResponseField>
+    <ResponseField name="soilMoistureMin" type="number">Minimum optimal soil moisture in %.</ResponseField>
+    <ResponseField name="soilMoistureMax" type="number">Maximum optimal soil moisture in %.</ResponseField>
+    <ResponseField name="plantingDate" type="string">ISO-8601 date of sowing (e.g. `"2024-03-01"`). Defaults to today.</ResponseField>
+    <ResponseField name="currentStage" type="string">Current lifecycle stage enum value. Defaults to `SEEDING`.</ResponseField>
+    <ResponseField name="active" type="boolean">Whether this crop is currently active. Defaults to `true`.</ResponseField>
+
+    ```bash
+    curl http://localhost:8080/api/crops
+    ```
+
+    ```json
+    [
+      {
+        "id": 1,
+        "name": "Tomate",
+        "variety": "Cherry",
+        "tempMin": 18.0,
+        "tempMax": 28.0,
+        "humidityMin": 60.0,
+        "humidityMax": 80.0,
+        "soilMoistureMin": 40.0,
+        "soilMoistureMax": 70.0,
+        "plantingDate": "2024-03-01",
+        "currentStage": "GROWING",
+        "active": true
+      }
+    ]
+    ```
+  </Accordion>
+
+  <Accordion title="GET /api/crops/active — List active crops">
+    Returns only crops where `active` is `true`.
+
+    ```bash
+    curl http://localhost:8080/api/crops/active
+    ```
+
+    ```json
+    [
+      {
+        "id": 1,
+        "name": "Tomate",
+        "variety": "Cherry",
+        "tempMin": 18.0,
+        "tempMax": 28.0,
+        "humidityMin": 60.0,
+        "humidityMax": 80.0,
+        "soilMoistureMin": 40.0,
+        "soilMoistureMax": 70.0,
+        "plantingDate": "2024-03-01",
+        "currentStage": "GROWING",
+        "active": true
+      }
+    ]
+    ```
+  </Accordion>
+
+  <Accordion title="GET /api/crops/{id} — Get crop by ID">
+    Returns a single crop by its numeric ID.
+
+    **Path parameters**
+
+    <ParamField path="id" type="integer" required>
+      The crop ID.
+    </ParamField>
+
+    Returns `404 Not Found` when no crop with that ID exists.
+
+    ```bash
+    curl http://localhost:8080/api/crops/1
+    ```
+
+    ```json
+    {
+      "id": 1,
+      "name": "Tomate",
+      "variety": "Cherry",
+      "tempMin": 18.0,
+      "tempMax": 28.0,
+      "humidityMin": 60.0,
+      "humidityMax": 80.0,
+      "soilMoistureMin": 40.0,
+      "soilMoistureMax": 70.0,
+      "plantingDate": "2024-03-01",
+      "currentStage": "GROWING",
+      "active": true
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="POST /api/crops — Create a crop">
+    Creates a new crop record. The `currentStage` defaults to `SEEDING` and `plantingDate` defaults to today when omitted.
+
+    **Request body**
+
+    <ParamField body="name" type="string" required>
+      Crop name (e.g. `"Pepino"`, `"Lechuga"`).
+    </ParamField>
+    <ParamField body="variety" type="string">
+      Cultivar or variety name (e.g. `"Romana"`, `"Hothouse"`).
+    </ParamField>
+    <ParamField body="tempMin" type="number">
+      Minimum optimal temperature in °C.
+    </ParamField>
+    <ParamField body="tempMax" type="number">
+      Maximum optimal temperature in °C.
+    </ParamField>
+    <ParamField body="humidityMin" type="number">
+      Minimum optimal relative air humidity in %.
+    </ParamField>
+    <ParamField body="humidityMax" type="number">
+      Maximum optimal relative air humidity in %.
+    </ParamField>
+    <ParamField body="soilMoistureMin" type="number">
+      Minimum optimal soil moisture in %.
+    </ParamField>
+    <ParamField body="soilMoistureMax" type="number">
+      Maximum optimal soil moisture in %.
+    </ParamField>
+    <ParamField body="plantingDate" type="string">
+      ISO-8601 date of sowing (e.g. `"2024-04-15"`). Defaults to the current date.
+    </ParamField>
+    <ParamField body="currentStage" type="string">
+      Initial lifecycle stage. One of `SEEDING`, `GROWING`, `FLOWERING`, `HARVESTING`, `DORMANT`. Defaults to `SEEDING`.
+    </ParamField>
+    <ParamField body="active" type="boolean">
+      Whether the crop is active. Defaults to `true`.
+    </ParamField>
+
+    **Response** — the created crop object.
+
+    ```bash
+    curl -X POST http://localhost:8080/api/crops \
+      -H "Content-Type: application/json" \
+      -d '{
+        "name": "Pepino",
+        "variety": "Hothouse",
+        "tempMin": 20.0,
+        "tempMax": 30.0,
+        "humidityMin": 65.0,
+        "humidityMax": 85.0,
+        "soilMoistureMin": 50.0,
+        "soilMoistureMax": 75.0
+      }'
+    ```
+
+    ```json
+    {
+      "id": 4,
+      "name": "Pepino",
+      "variety": "Hothouse",
+      "tempMin": 20.0,
+      "tempMax": 30.0,
+      "humidityMin": 65.0,
+      "humidityMax": 85.0,
+      "soilMoistureMin": 50.0,
+      "soilMoistureMax": 75.0,
+      "plantingDate": "2024-05-20",
+      "currentStage": "SEEDING",
+      "active": true
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="PUT /api/crops/{id} — Update a crop">
+    Replaces a crop record with the provided body. The `id` from the path takes precedence — any `id` in the request body is overwritten.
+
+    **Path parameters**
+
+    <ParamField path="id" type="integer" required>
+      The crop ID to update.
+    </ParamField>
+
+    **Request body** — same fields as `POST /api/crops`. All fields are optional; omitted fields retain their existing values as managed by the service layer.
+
+    **Response** — the updated crop object.
+
+    ```bash
+    curl -X PUT http://localhost:8080/api/crops/4 \
+      -H "Content-Type: application/json" \
+      -d '{
+        "name": "Pepino",
+        "variety": "Hothouse",
+        "tempMin": 20.0,
+        "tempMax": 30.0,
+        "humidityMin": 65.0,
+        "humidityMax": 85.0,
+        "soilMoistureMin": 50.0,
+        "soilMoistureMax": 75.0,
+        "currentStage": "GROWING",
+        "active": true
+      }'
+    ```
+
+    ```json
+    {
+      "id": 4,
+      "name": "Pepino",
+      "variety": "Hothouse",
+      "tempMin": 20.0,
+      "tempMax": 30.0,
+      "humidityMin": 65.0,
+      "humidityMax": 85.0,
+      "soilMoistureMin": 50.0,
+      "soilMoistureMax": 75.0,
+      "plantingDate": "2024-05-20",
+      "currentStage": "GROWING",
+      "active": true
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="DELETE /api/crops/{id} — Delete a crop">
+    Permanently deletes a crop record.
+
+    **Path parameters**
+
+    <ParamField path="id" type="integer" required>
+      The crop ID to delete.
+    </ParamField>
+
+    Returns `204 No Content` on success with an empty body.
+
+    ```bash
+    curl -X DELETE http://localhost:8080/api/crops/4
+    ```
+  </Accordion>
+
+  <Accordion title="POST /api/crops/{id}/advance — Advance lifecycle stage">
+    Advances the crop's `currentStage` to the next value in the sequence: `SEEDING → GROWING → FLOWERING → HARVESTING → DORMANT`.
+
+    **Path parameters**
+
+    <ParamField path="id" type="integer" required>
+      The crop ID to advance.
+    </ParamField>
+
+    **Response** — the updated crop object with the new `currentStage`.
+
+    <Note>
+      If the crop is already in the final stage (`DORMANT`), the behavior is determined by the `CropService` implementation. Inspect the service for the exact boundary condition handling.
+    </Note>
+
+    ```bash
+    curl -X POST http://localhost:8080/api/crops/1/advance
+    ```
+
+    ```json
+    {
+      "id": 1,
+      "name": "Tomate",
+      "variety": "Cherry",
+      "tempMin": 18.0,
+      "tempMax": 28.0,
+      "humidityMin": 60.0,
+      "humidityMax": 80.0,
+      "soilMoistureMin": 40.0,
+      "soilMoistureMax": 70.0,
+      "plantingDate": "2024-03-01",
+      "currentStage": "FLOWERING",
+      "active": true
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="POST /api/crops/{id}/clone — Clone a crop for a new cycle">
+    Creates a copy of an existing crop using the Prototype pattern. The clone resets the planting date to today and the stage to `SEEDING`, preserving all environmental threshold settings from the original.
+
+    **Path parameters**
+
+    <ParamField path="id" type="integer" required>
+      The ID of the crop to clone.
+    </ParamField>
+
+    **Response** — the newly created crop object (new `id`, `plantingDate` = today, `currentStage` = `SEEDING`).
+
+    ```bash
+    curl -X POST http://localhost:8080/api/crops/1/clone
+    ```
+
+    ```json
+    {
+      "id": 7,
+      "name": "Tomate",
+      "variety": "Cherry",
+      "tempMin": 18.0,
+      "tempMax": 28.0,
+      "humidityMin": 60.0,
+      "humidityMax": 80.0,
+      "soilMoistureMin": 40.0,
+      "soilMoistureMax": 70.0,
+      "plantingDate": "2024-05-20",
+      "currentStage": "SEEDING",
+      "active": true
+    }
+    ```
+  </Accordion>
+
+</AccordionGroup>

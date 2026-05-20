@@ -1,0 +1,155 @@
+---
+title: "Readings API — ingest and query sensor data"
+description: "Submit and retrieve time-series sensor readings for AgroPulse greenhouses. Ingesting a reading triggers real-time anomaly detection via GreenhouseMonitor."
+---
+
+The Readings API is the primary ingestion path for sensor measurements. Edge devices (ESP32 nodes, LoRa gateways, serial bridges) POST readings as they arrive; the dashboard and analytics services consume them via the GET endpoint. Every POST also triggers the `GreenhouseMonitor` observer pipeline, which runs anomaly detection against any active thresholds configured for the sensor.
+
+## Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/readings` | List recent readings with optional filters |
+| `POST` | `/api/readings` | Ingest a new reading and trigger anomaly detection |
+
+---
+
+## GET /api/readings
+
+Returns the most recent readings, sorted by timestamp descending. Results are always paginated — the default page size is 100 rows.
+
+### Query parameters
+
+<ParamField query="limit" type="number" default="100">
+  Maximum number of readings to return. Results are ordered newest-first.
+</ParamField>
+
+<ParamField query="sensor" type="number">
+  Filter readings to a specific sensor ID. Cannot be combined with `greenhouseId` — `sensor` takes precedence.
+</ParamField>
+
+<ParamField query="greenhouseId" type="number">
+  Filter readings to all sensors that belong to this greenhouse. Ignored when `sensor` is also present.
+</ParamField>
+
+### Response
+
+```json
+{
+  "readings": [
+    {
+      "id": 42,
+      "sensorId": 1,
+      "sensorType": "TEMPERATURE",
+      "value": 24.5,
+      "greenhouseId": 3,
+      "source": "ESP32_WIFI",
+      "timestamp": "2024-06-01T14:32:00"
+    }
+  ]
+}
+```
+
+### curl examples
+
+```bash
+# 50 most recent readings
+curl "http://localhost:8080/api/readings?limit=50"
+
+# Readings for a specific sensor
+curl "http://localhost:8080/api/readings?sensor=1&limit=200"
+
+# All readings for a greenhouse
+curl "http://localhost:8080/api/readings?greenhouseId=3"
+```
+
+---
+
+## POST /api/readings
+
+Saves a sensor reading and immediately passes it to `GreenhouseMonitor.processSensorReading()`. The monitor checks active thresholds for the sensor and emits anomaly events when values fall outside configured bounds.
+
+<Note>
+  **Auto-registration:** when `sensorId` is `0` or omitted, and `greenhouseId` plus `sensorType` are both present, the API looks up an existing sensor by `(greenhouseId, source, sensorType)`. If no match is found, a new sensor is created automatically with the name `<TYPE> (auto)` and `active = true`. The new sensor ID is then assigned to the reading before it is persisted. This allows ESP32 devices to submit readings without pre-registering their sensors.
+</Note>
+
+### Body parameters
+
+<ParamField body="sensorId" type="number" default="0">
+  ID of the sensor that produced this reading. Set to `0` or omit to trigger auto-registration when `greenhouseId` and `sensorType` are present.
+</ParamField>
+
+<ParamField body="value" type="number" required>
+  The measured value. Units are determined by `sensorType` (°C, %, lux, ppm, pH, m/s).
+</ParamField>
+
+<ParamField body="greenhouseId" type="number">
+  ID of the greenhouse the reading originates from. Required for auto-registration.
+</ParamField>
+
+<ParamField body="source" type="string" default="MANUAL">
+  Transport or origin of the reading. Common values: `MANUAL`, `ESP32_WIFI`, `ESP32_LORA`, `ESP32_SERIAL`.
+</ParamField>
+
+<ParamField body="sensorType" type="string" default="TEMPERATURE">
+  Measurement type. Must be a valid `SensorType` enum value. Used during auto-registration and stored on the reading record. See the [Sensors API](/api/sensors) for the full list of values.
+</ParamField>
+
+### Response fields
+
+<ResponseField name="id" type="number">
+  Auto-generated reading identifier.
+</ResponseField>
+
+<ResponseField name="sensorId" type="number">
+  ID of the sensor that produced this reading. Populated automatically when auto-registration runs.
+</ResponseField>
+
+<ResponseField name="sensorType" type="string">
+  `SensorType` enum value describing the measurement category.
+</ResponseField>
+
+<ResponseField name="value" type="number">
+  The raw measurement value.
+</ResponseField>
+
+<ResponseField name="greenhouseId" type="number">
+  ID of the originating greenhouse.
+</ResponseField>
+
+<ResponseField name="source" type="string">
+  Transport identifier (`MANUAL`, `ESP32_WIFI`, `ESP32_LORA`, `ESP32_SERIAL`).
+</ResponseField>
+
+<ResponseField name="timestamp" type="string">
+  ISO-8601 datetime set at ingestion time, e.g. `"2024-06-01T14:32:00"`.
+</ResponseField>
+
+### curl examples
+
+<CodeGroup>
+
+```bash Known sensor
+curl -X POST http://localhost:8080/api/readings \
+  -H "Content-Type: application/json" \
+  -d '{
+    "sensorId": 1,
+    "value": 24.5,
+    "greenhouseId": 3,
+    "source": "ESP32_WIFI",
+    "sensorType": "TEMPERATURE"
+  }'
+```
+
+```bash Auto-registration (sensorId omitted)
+curl -X POST http://localhost:8080/api/readings \
+  -H "Content-Type: application/json" \
+  -d '{
+    "value": 68.2,
+    "greenhouseId": 3,
+    "source": "esp32-node-02",
+    "sensorType": "HUMIDITY"
+  }'
+```
+
+</CodeGroup>

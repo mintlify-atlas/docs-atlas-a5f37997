@@ -1,0 +1,152 @@
+---
+title: "POST /api/auth/login — authenticate a user"
+description: "Log in with username or email and password, or via Google OAuth with email and googleId. Returns the sanitized user object on success."
+---
+
+The login endpoint accepts two authentication paths: standard credential login (username or email plus password) and Google login (email only, or with a `googleId`). On success it returns the sanitized user object — no password hash is ever included. Accounts that sign in via Google are auto-created on first login with the `OPERATOR` role.
+
+## Request body
+
+<Tabs>
+  <Tab title="Standard login">
+    Provide either `username` or `email` together with `password`.
+
+    <ParamField body="username" type="string">
+      The user's unique username. Used as the primary lookup key. Either `username` or `email` must be present.
+    </ParamField>
+
+    <ParamField body="email" type="string">
+      The user's email address. Used as a fallback lookup when `username` is not supplied.
+    </ParamField>
+
+    <ParamField body="password" type="string" required>
+      The user's password in plain text. Verified against the stored BCrypt hash. Legacy plain-text passwords are automatically upgraded to BCrypt on first successful login.
+    </ParamField>
+  </Tab>
+
+  <Tab title="Google login">
+    Provide `email` without `password` to trigger the Google path. Supply `googleId`, `name`, and `avatar` when available.
+
+    <ParamField body="email" type="string" required>
+      The Google account email address. Used to look up or create the user record.
+    </ParamField>
+
+    <ParamField body="googleId" type="string">
+      The Google OAuth subject identifier. When present, forces the Google login path regardless of other fields.
+    </ParamField>
+
+    <ParamField body="name" type="string">
+      Display name from Google. Stored as `fullName` when creating a new account. Falls back to `email` if omitted.
+    </ParamField>
+
+    <ParamField body="avatar" type="string">
+      URL of the Google profile picture. Stored as `avatar` on the new user record.
+    </ParamField>
+  </Tab>
+</Tabs>
+
+## Response
+
+A `200 OK` response returns the user object directly.
+
+<ResponseField name="id" type="number" required>
+  Auto-incremented integer primary key.
+</ResponseField>
+
+<ResponseField name="username" type="string" required>
+  Unique username. For Google-created accounts this is set to the user's email address.
+</ResponseField>
+
+<ResponseField name="fullName" type="string">
+  The user's display name.
+</ResponseField>
+
+<ResponseField name="email" type="string">
+  The user's email address.
+</ResponseField>
+
+<ResponseField name="phone" type="string">
+  Optional phone number.
+</ResponseField>
+
+<ResponseField name="avatar" type="string">
+  URL of the user's profile picture.
+</ResponseField>
+
+<ResponseField name="role" type="string" required>
+  The user's role. One of `ADMIN`, `AGRONOMIST`, `OPERATOR`, `VIEWER`, or `USER`.
+</ResponseField>
+
+<ResponseField name="active" type="boolean" required>
+  Whether the account is active. Defaults to `true` on creation.
+</ResponseField>
+
+<ResponseField name="createdAt" type="string" required>
+  ISO 8601 datetime when the account was created.
+</ResponseField>
+
+<ResponseField name="greenhouseIds" type="number[]" required>
+  List of greenhouse IDs the user has access to. Empty array if none are assigned.
+</ResponseField>
+
+## Error responses
+
+| Status | `error` value          | Cause                                      |
+| ------ | ---------------------- | ------------------------------------------ |
+| `401`  | `Usuario no encontrado` | No user matched the provided username or email. |
+| `401`  | `Contraseña incorrecta` | The password did not match the stored hash. |
+
+## Examples
+
+<Tabs>
+  <Tab title="Standard login">
+    ```bash
+    curl --request POST \
+      --url http://localhost:8080/api/auth/login \
+      --header 'Content-Type: application/json' \
+      --data '{
+        "username": "john_doe",
+        "password": "s3cr3tPass"
+      }'
+    ```
+  </Tab>
+
+  <Tab title="Google login">
+    ```bash
+    curl --request POST \
+      --url http://localhost:8080/api/auth/login \
+      --header 'Content-Type: application/json' \
+      --data '{
+        "email": "john@example.com",
+        "googleId": "1234567890",
+        "name": "John Doe",
+        "avatar": "https://lh3.googleusercontent.com/photo.jpg"
+      }'
+    ```
+  </Tab>
+</Tabs>
+
+### Success response
+
+```json
+{
+  "id": 42,
+  "username": "john_doe",
+  "fullName": "John Doe",
+  "email": "john@example.com",
+  "phone": null,
+  "avatar": null,
+  "role": "OPERATOR",
+  "active": true,
+  "createdAt": "2024-03-15T10:22:00",
+  "greenhouseIds": [1, 3]
+}
+```
+
+### Error response
+
+```json
+{
+  "error": "Contraseña incorrecta"
+}
+```

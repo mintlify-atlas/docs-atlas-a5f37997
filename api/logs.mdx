@@ -1,0 +1,142 @@
+---
+title: "System logs API — audit and event history"
+description: "Query and write system log entries that capture user actions, automated pipeline events, and operational state changes across AgroPulse."
+---
+
+The system log is AgroPulse's audit trail. It records user actions (logins, configuration changes, manual overrides), automated pipeline events (sensor polling, alert dispatch), and any other operational event worth preserving for review or debugging. Log entries are immutable in intent — the `GET` endpoint is the primary consumer, used by dashboards and support tools. The `POST` endpoint is available for internal services to inject structured entries.
+
+<Note>
+  Log entries are returned in descending timestamp order (newest first). The list endpoint supports a `limit` query parameter to control how many entries are fetched; the default is 100.
+</Note>
+
+---
+
+## Endpoints
+
+### List log entries
+
+Retrieves recent system log entries, newest first.
+
+```bash
+GET /api/logs?limit={limit}
+```
+
+**Query parameters**
+
+<ParamField query="limit" type="number" default="100">
+  Maximum number of log entries to return. The server applies the limit using a paginated query so large tables remain performant.
+</ParamField>
+
+**Response**
+
+Returns an object with a `logs` array.
+
+<ResponseField name="logs" type="SystemLog[]" required>
+  Array of log entry objects ordered by `timestamp` descending.
+
+  <Expandable title="SystemLog object fields">
+    <ResponseField name="id" type="number" required>
+      Auto-generated primary key.
+    </ResponseField>
+    <ResponseField name="action" type="string" required>
+      Identifier for the action that was performed (e.g. `"USER_LOGIN"`, `"ALERT_SENT"`, `"SENSOR_POLLED"`).
+    </ResponseField>
+    <ResponseField name="userName" type="string">
+      Display name of the user or service that triggered the action. `null` for fully automated events.
+    </ResponseField>
+    <ResponseField name="details" type="string">
+      Free-form text with additional context about the event.
+    </ResponseField>
+    <ResponseField name="level" type="string" required>
+      Severity classification of the log entry. One of `INFO`, `WARNING`, or `ERROR`. Defaults to `INFO`.
+    </ResponseField>
+    <ResponseField name="timestamp" type="string" required>
+      ISO-8601 timestamp of when the event occurred, set at insert time.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<CodeGroup>
+
+```bash Request
+curl "http://localhost:8080/api/logs?limit=25"
+```
+
+```json Response
+{
+  "logs": [
+    {
+      "id": 301,
+      "action": "ALERT_SENT",
+      "userName": "system",
+      "details": "Dispatched WARNING alert #42 to 2 recipients for greenhouse 3.",
+      "level": "INFO",
+      "timestamp": "2024-06-15T14:32:05"
+    },
+    {
+      "id": 300,
+      "action": "USER_LOGIN",
+      "userName": "ana.martinez",
+      "details": "Successful login from 192.168.1.42.",
+      "level": "INFO",
+      "timestamp": "2024-06-15T14:29:11"
+    }
+  ]
+}
+```
+
+</CodeGroup>
+
+---
+
+### Create a log entry
+
+Inserts a new entry into the system log. This endpoint is intended for internal AgroPulse services that need to record events programmatically. The `timestamp` is set to the server's current time at insert.
+
+```bash
+POST /api/logs
+```
+
+**Request body**
+
+<ParamField body="action" type="string" required>
+  Short identifier for the action being recorded (e.g. `"SENSOR_CALIBRATED"`, `"CONFIG_CHANGED"`).
+</ParamField>
+
+<ParamField body="userName" type="string">
+  Name of the user or service responsible for the action.
+</ParamField>
+
+<ParamField body="details" type="string">
+  Free-form text with additional context. No length limit.
+</ParamField>
+
+<ParamField body="level" type="string" default="INFO">
+  Severity of the entry. Accepted values: `INFO`, `WARNING`, `ERROR`.
+</ParamField>
+
+<CodeGroup>
+
+```bash Request
+curl -X POST http://localhost:8080/api/logs \
+  -H "Content-Type: application/json" \
+  -d '{
+    "action": "SENSOR_CALIBRATED",
+    "userName": "carlos.lopez",
+    "details": "Humidity sensor node 7 recalibrated in greenhouse 2.",
+    "level": "INFO"
+  }'
+```
+
+```json Response
+{
+  "id": 302,
+  "action": "SENSOR_CALIBRATED",
+  "userName": "carlos.lopez",
+  "details": "Humidity sensor node 7 recalibrated in greenhouse 2.",
+  "level": "INFO",
+  "timestamp": "2024-06-15T15:45:00"
+}
+```
+
+</CodeGroup>

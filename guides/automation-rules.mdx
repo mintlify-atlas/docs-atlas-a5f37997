@@ -1,0 +1,161 @@
+---
+title: "Create sensor-to-actuator automation rules"
+description: "Define rules that watch a sensor type and activate an actuator when a value crosses a condition. Configure irrigation, fans, heaters, and more automatically."
+---
+
+AgroPulse lets you define automation rules that watch a specific sensor type and activate a physical actuator whenever a condition is met. When the greenhouse monitor processes an incoming reading, it evaluates all active rules and dispatches commands to any matching actuators — no polling or custom firmware logic required.
+
+## The Rule model
+
+| Field | Type | Description |
+|---|---|---|
+| `name` | string | Human-readable label for the rule |
+| `sensor` | string | Sensor type string to monitor (e.g. `SOIL_MOISTURE`) |
+| `condition` | string | Comparison operator: `gt`, `lt`, `eq`, `gte`, or `lte` |
+| `conditionValue` | number | Threshold value for the comparison |
+| `action` | string | Description of what happens when the condition is met |
+| `actuatorId` | integer | ID of the actuator to activate |
+| `active` | boolean | Whether the rule is currently enabled |
+
+## The Actuator model
+
+Actuators represent the physical output devices controlled by rules. Supported actuator types (stored as plain strings) include:
+
+- `PUMP` — water pump or irrigation valve
+- `FAN` — ventilation or cooling fan
+- `HEATER` — heating element
+- `LIGHT` — grow light or supplemental lighting
+- `VALVE` — solenoid valve
+
+Additional fields: `gpioPin` (GPIO number on the ESP32), `activeLow` (set `true` for HW-383-style relay boards where LOW signal activates the relay), `deviceSource` (ESP32 identifier), and `status` (`ON`, `OFF`, or `AUTO`).
+
+## Setup workflow
+
+<Steps>
+  <Step title="Create the actuator">
+    Register the physical actuator in AgroPulse before creating a rule that references it.
+
+    <CodeGroup>
+      ```bash Create actuator
+      curl -s -X POST http://localhost:8080/api/actuators \
+        -H "Content-Type: application/json" \
+        -d '{
+          "name": "Irrigation Pump A",
+          "type": "PUMP",
+          "greenhouseId": 1,
+          "gpioPin": 26,
+          "activeLow": true,
+          "deviceSource": "esp32-abc123",
+          "active": true
+        }'
+      ```
+
+      ```json Example response
+      {
+        "id": 5,
+        "name": "Irrigation Pump A",
+        "type": "PUMP",
+        "status": "OFF",
+        "greenhouseId": 1,
+        "gpioPin": 26,
+        "activeLow": true,
+        "deviceSource": "esp32-abc123",
+        "active": true
+      }
+      ```
+    </CodeGroup>
+
+    Note the `id` returned (`5` in this example). You will use it as `actuatorId` in the rule.
+  </Step>
+
+  <Step title="Create the automation rule">
+    Define the condition that should trigger the actuator. The example below activates the irrigation pump whenever soil moisture drops below 30 %.
+
+    <CodeGroup>
+      ```bash Create rule
+      curl -s -X POST http://localhost:8080/api/rules \
+        -H "Content-Type: application/json" \
+        -d '{
+          "name": "Low soil moisture → irrigate",
+          "sensor": "SOIL_MOISTURE",
+          "condition": "lt",
+          "conditionValue": 30,
+          "action": "Activate irrigation pump when soil moisture is below 30%",
+          "actuatorId": 5,
+          "active": true
+        }'
+      ```
+
+      ```json Example response
+      {
+        "id": 2,
+        "name": "Low soil moisture → irrigate",
+        "sensor": "SOIL_MOISTURE",
+        "condition": "lt",
+        "conditionValue": 30.0,
+        "action": "Activate irrigation pump when soil moisture is below 30%",
+        "actuatorId": 5,
+        "active": true,
+        "createdAt": "2026-05-20T10:00:00"
+      }
+      ```
+    </CodeGroup>
+  </Step>
+</Steps>
+
+## Listing rules
+
+```bash
+curl http://localhost:8080/api/rules
+```
+
+The response is a JSON array of all rules (not wrapped in an object key).
+
+## Updating a rule
+
+Send a `PUT` to `/api/rules/{id}` with the fields to change. For example, to raise the soil moisture threshold to 35 % and update the name:
+
+```bash
+curl -s -X PUT http://localhost:8080/api/rules/2 \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Low soil moisture → irrigate (35%)",
+    "conditionValue": 35
+  }'
+```
+
+To temporarily disable a rule without deleting it, set `"active": false`.
+
+## Deleting a rule
+
+```bash
+curl -s -X DELETE http://localhost:8080/api/rules/2
+```
+
+Response: `{"deleted": true}`
+
+## More rule examples
+
+```json
+{
+  "name": "High temperature → ventilate",
+  "sensor": "TEMPERATURE_INTERNAL",
+  "condition": "gt",
+  "conditionValue": 35,
+  "action": "Turn on roof fan to reduce temperature",
+  "actuatorId": 8,
+  "active": true
+}
+```
+
+```json
+{
+  "name": "Low CO2 → boost",
+  "sensor": "CO2",
+  "condition": "lt",
+  "conditionValue": 400,
+  "action": "Open CO2 valve to enrich atmosphere",
+  "actuatorId": 11,
+  "active": true
+}
+```

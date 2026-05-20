@@ -1,0 +1,196 @@
+---
+title: "Alert recipients API — notification targets"
+description: "Manage the people and services that receive alert notifications for a greenhouse. Supports email, phone, and WhatsApp via CallMeBot."
+---
+
+Alert recipients are the people or external services that AgroPulse notifies when an alert is dispatched for a greenhouse. Each recipient is scoped to a single greenhouse and can be reached by email, SMS phone number, or WhatsApp message through the CallMeBot gateway. Recipients can be temporarily silenced without being deleted by toggling the `active` flag.
+
+<Warning>
+  The `callmebotApikey` field is a personal WhatsApp API key tied to an individual's phone number. Never expose this value in client-side code, logs, or public API responses. Treat it with the same care as a password.
+</Warning>
+
+<Tip>
+  Set `active` to `false` on a recipient to pause notifications during maintenance windows or holidays. This avoids alert fatigue without losing the recipient's configuration.
+</Tip>
+
+---
+
+## Endpoints
+
+All recipient endpoints are nested under the greenhouse resource:
+
+```
+/api/greenhouses/{id}/alert-recipients
+```
+
+Modification endpoints (`POST`, `DELETE`) require the authenticated user to own the greenhouse. Requests that fail the ownership check receive a `403 Forbidden` response.
+
+---
+
+### List recipients for a greenhouse
+
+Returns all alert recipients configured for the specified greenhouse.
+
+```bash
+GET /api/greenhouses/{id}/alert-recipients
+```
+
+**Path parameters**
+
+<ParamField path="id" type="number" required>
+  The greenhouse ID whose recipients you want to list.
+</ParamField>
+
+**Response**
+
+<ResponseField name="recipients" type="AlertRecipient[]" required>
+  Array of recipient objects for the greenhouse.
+
+  <Expandable title="AlertRecipient object fields">
+    <ResponseField name="id" type="number" required>
+      Auto-generated primary key.
+    </ResponseField>
+    <ResponseField name="greenhouseId" type="number" required>
+      ID of the greenhouse this recipient belongs to.
+    </ResponseField>
+    <ResponseField name="name" type="string" required>
+      Display name for the recipient (max 120 characters).
+    </ResponseField>
+    <ResponseField name="email" type="string">
+      Email address for alert delivery. `null` if not configured.
+    </ResponseField>
+    <ResponseField name="phone" type="string">
+      Phone number for SMS delivery (max 30 characters). `null` if not configured.
+    </ResponseField>
+    <ResponseField name="callmebotApikey" type="string">
+      CallMeBot WhatsApp API key for the recipient. `null` if not configured.
+    </ResponseField>
+    <ResponseField name="active" type="boolean" required>
+      Whether this recipient currently receives notifications. Defaults to `true`.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<CodeGroup>
+
+```bash Request
+curl http://localhost:8080/api/greenhouses/3/alert-recipients
+```
+
+```json Response
+{
+  "recipients": [
+    {
+      "id": 7,
+      "greenhouseId": 3,
+      "name": "Maria García",
+      "email": "maria@example.com",
+      "phone": "+34600000000",
+      "callmebotApikey": null,
+      "active": true
+    }
+  ]
+}
+```
+
+</CodeGroup>
+
+---
+
+### Add a recipient
+
+Creates a new alert recipient for the specified greenhouse. The caller must own the greenhouse.
+
+```bash
+POST /api/greenhouses/{id}/alert-recipients
+```
+
+**Path parameters**
+
+<ParamField path="id" type="number" required>
+  The greenhouse ID to add a recipient to.
+</ParamField>
+
+**Request body**
+
+<ParamField body="name" type="string" required>
+  Display name for the recipient. Maximum 120 characters.
+</ParamField>
+
+<ParamField body="email" type="string">
+  Email address for alert delivery.
+</ParamField>
+
+<ParamField body="phone" type="string">
+  Phone number for SMS delivery. Maximum 30 characters.
+</ParamField>
+
+<ParamField body="callmebotApikey" type="string">
+  CallMeBot WhatsApp API key. Maximum 60 characters. Store this securely — see the warning above.
+</ParamField>
+
+New recipients are created with `active` set to `true` automatically.
+
+<CodeGroup>
+
+```bash Request
+curl -X POST http://localhost:8080/api/greenhouses/3/alert-recipients \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Carlos López",
+    "email": "carlos@example.com",
+    "phone": "+34611111111"
+  }'
+```
+
+```json Response
+{
+  "id": 8,
+  "greenhouseId": 3,
+  "name": "Carlos López",
+  "email": "carlos@example.com",
+  "phone": "+34611111111",
+  "callmebotApikey": null,
+  "active": true
+}
+```
+
+</CodeGroup>
+
+Returns `403 Forbidden` if the authenticated user does not own greenhouse `{id}`.
+
+---
+
+### Delete a recipient
+
+Permanently removes an alert recipient from a greenhouse. The caller must own the greenhouse.
+
+```bash
+DELETE /api/greenhouses/{id}/alert-recipients/{recipientId}
+```
+
+**Path parameters**
+
+<ParamField path="id" type="number" required>
+  The greenhouse ID the recipient belongs to.
+</ParamField>
+
+<ParamField path="recipientId" type="number" required>
+  The ID of the recipient to delete.
+</ParamField>
+
+Returns `{ "deleted": true }` on success. Returns `404 Not Found` if the recipient does not exist or does not belong to the specified greenhouse. Returns `403 Forbidden` if the caller does not own the greenhouse.
+
+<CodeGroup>
+
+```bash Request
+curl -X DELETE http://localhost:8080/api/greenhouses/3/alert-recipients/8
+```
+
+```json Response
+{
+  "deleted": true
+}
+```
+
+</CodeGroup>

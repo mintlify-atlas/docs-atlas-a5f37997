@@ -1,0 +1,281 @@
+---
+title: "Admin user management — roles and access"
+description: "Admin-only endpoints to list all users, change roles, assign greenhouse access, and upsert Google-authenticated users. Requires X-Admin-Email header."
+---
+
+The user management endpoints allow privileged operations on user accounts: listing all users, changing a user's role, updating greenhouse access, and upserting Google-authenticated users. Most of these operations are restricted to administrators and require the `X-Admin-Email` request header.
+
+<Warning>
+  All admin operations validate the `X-Admin-Email` request header against the `AGROPULSE_ADMIN_EMAIL` environment variable configured on the server. Requests that omit this header, or supply an email that does not match, receive `403 Forbidden`.
+</Warning>
+
+---
+
+## GET /api/auth/users
+
+Returns a list of all registered users. Requires admin access.
+
+### Request headers
+
+<ParamField header="X-Admin-Email" type="string" required>
+  Must match the value of the `AGROPULSE_ADMIN_EMAIL` environment variable on the server.
+</ParamField>
+
+### Response
+
+<ResponseField name="users" type="object[]" required>
+  Array of user objects.
+
+  <Expandable title="user object properties">
+    <ResponseField name="id" type="number" required>
+      Auto-incremented integer primary key.
+    </ResponseField>
+    <ResponseField name="username" type="string" required>
+      Unique username.
+    </ResponseField>
+    <ResponseField name="fullName" type="string">
+      The user's display name.
+    </ResponseField>
+    <ResponseField name="email" type="string">
+      The user's email address.
+    </ResponseField>
+    <ResponseField name="phone" type="string">
+      Optional phone number.
+    </ResponseField>
+    <ResponseField name="avatar" type="string">
+      URL of the user's profile picture.
+    </ResponseField>
+    <ResponseField name="role" type="string" required>
+      One of `ADMIN`, `AGRONOMIST`, `OPERATOR`, `VIEWER`, or `USER`.
+    </ResponseField>
+    <ResponseField name="active" type="boolean" required>
+      Whether the account is active.
+    </ResponseField>
+    <ResponseField name="createdAt" type="string" required>
+      ISO 8601 datetime of account creation.
+    </ResponseField>
+    <ResponseField name="greenhouseIds" type="number[]" required>
+      List of greenhouse IDs the user can access.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Example
+
+```bash
+curl --request GET \
+  --url http://localhost:8080/api/auth/users \
+  --header 'X-Admin-Email: admin@agropulse.io'
+```
+
+```json
+{
+  "users": [
+    {
+      "id": 1,
+      "username": "admin",
+      "fullName": "Admin User",
+      "email": "admin@agropulse.io",
+      "phone": null,
+      "avatar": null,
+      "role": "ADMIN",
+      "active": true,
+      "createdAt": "2024-01-10T08:00:00",
+      "greenhouseIds": []
+    }
+  ]
+}
+```
+
+---
+
+## PUT /api/auth/users/{id}/role
+
+Changes the role of an existing user. Requires admin access.
+
+### Path parameters
+
+<ParamField path="id" type="number" required>
+  The integer ID of the user to update.
+</ParamField>
+
+### Request headers
+
+<ParamField header="X-Admin-Email" type="string" required>
+  Must match the value of the `AGROPULSE_ADMIN_EMAIL` environment variable on the server.
+</ParamField>
+
+### Request body
+
+<ParamField body="role" type="string" required>
+  Target role. Valid values are `ADMIN`, `AGRONOMIST`, `OPERATOR`, `VIEWER`, and `USER`. Unrecognized values are mapped to `OPERATOR`.
+</ParamField>
+
+### Response
+
+Returns the updated user object (same shape as the user objects in `GET /api/auth/users`).
+
+<Note>
+  Passing an unrecognized role string does not produce an error — it silently maps to `OPERATOR`.
+</Note>
+
+### Error responses
+
+| Status | Cause                                                       |
+| ------ | ----------------------------------------------------------- |
+| `403`  | Missing or non-matching `X-Admin-Email` header.             |
+| `404`  | No user found with the specified `id`.                      |
+
+### Example
+
+```bash
+curl --request PUT \
+  --url http://localhost:8080/api/auth/users/7/role \
+  --header 'Content-Type: application/json' \
+  --header 'X-Admin-Email: admin@agropulse.io' \
+  --data '{
+    "role": "ADMIN"
+  }'
+```
+
+```json
+{
+  "id": 7,
+  "username": "jane_doe",
+  "fullName": "Jane Doe",
+  "email": "jane@example.com",
+  "phone": null,
+  "avatar": null,
+  "role": "ADMIN",
+  "active": true,
+  "createdAt": "2024-03-15T11:05:00",
+  "greenhouseIds": []
+}
+```
+
+---
+
+## PUT /api/auth/users/{id}/greenhouses
+
+Replaces the greenhouse access list for a user. Requires admin access.
+
+### Path parameters
+
+<ParamField path="id" type="number" required>
+  The integer ID of the user to update.
+</ParamField>
+
+### Request headers
+
+<ParamField header="X-Admin-Email" type="string" required>
+  Must match the value of the `AGROPULSE_ADMIN_EMAIL` environment variable on the server.
+</ParamField>
+
+### Request body
+
+<ParamField body="ids" type="number[]" required>
+  Array of greenhouse integer IDs to assign to the user. Pass an empty array (`[]`) to revoke all access. Any non-array value clears the list.
+</ParamField>
+
+### Response
+
+<ResponseField name="ids" type="number[]" required>
+  The updated list of greenhouse IDs now stored on the user.
+</ResponseField>
+
+### Error responses
+
+| Status | Cause                                                       |
+| ------ | ----------------------------------------------------------- |
+| `403`  | Missing or non-matching `X-Admin-Email` header.             |
+| `404`  | No user found with the specified `id`.                      |
+
+### Example
+
+```bash
+curl --request PUT \
+  --url http://localhost:8080/api/auth/users/7/greenhouses \
+  --header 'Content-Type: application/json' \
+  --header 'X-Admin-Email: admin@agropulse.io' \
+  --data '{
+    "ids": [1, 2, 5]
+  }'
+```
+
+```json
+{
+  "ids": [1, 2, 5]
+}
+```
+
+---
+
+## POST /api/auth/sync-google-user
+
+Upserts a Google-authenticated user. If a user with the given email already exists, the existing record is returned unchanged. Otherwise a new account is created with the provided details.
+
+<Tip>
+  This endpoint does not require the `X-Admin-Email` header. It is intended for server-side OAuth sync flows, not direct user-facing login — use `POST /api/auth/login` for that.
+</Tip>
+
+### Request body
+
+<ParamField body="email" type="string" required>
+  The Google account email address. Used as the unique lookup key.
+</ParamField>
+
+<ParamField body="username" type="string">
+  Desired username for the new account. Defaults to `email` if omitted.
+</ParamField>
+
+<ParamField body="full_name" type="string">
+  Display name. Defaults to `email` if omitted.
+</ParamField>
+
+<ParamField body="avatar" type="string">
+  URL of the Google profile picture.
+</ParamField>
+
+<ParamField body="role" type="string">
+  Initial role for a newly created account. Defaults to `OPERATOR` if omitted or unrecognized.
+</ParamField>
+
+### Response
+
+Returns the user object for the existing or newly created account (same shape as the user objects in `GET /api/auth/users`).
+
+### Error responses
+
+| Status | `error` value      | Cause                       |
+| ------ | ------------------ | --------------------------- |
+| `400`  | `email requerido`  | The `email` field is missing from the request body. |
+
+### Example
+
+```bash
+curl --request POST \
+  --url http://localhost:8080/api/auth/sync-google-user \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "email": "jane@example.com",
+    "username": "jane_google",
+    "full_name": "Jane Doe",
+    "avatar": "https://lh3.googleusercontent.com/photo.jpg",
+    "role": "OPERATOR"
+  }'
+```
+
+```json
+{
+  "id": 12,
+  "username": "jane_google",
+  "fullName": "Jane Doe",
+  "email": "jane@example.com",
+  "phone": null,
+  "avatar": "https://lh3.googleusercontent.com/photo.jpg",
+  "role": "OPERATOR",
+  "active": true,
+  "createdAt": "2024-03-20T09:00:00",
+  "greenhouseIds": []
+}
+```

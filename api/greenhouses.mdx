@@ -1,0 +1,332 @@
+---
+title: "Greenhouses API — CRUD and user access"
+description: "Manage greenhouse records with full CRUD operations and control which users have access to each greenhouse via assignment endpoints."
+---
+
+The Greenhouses API is the central resource in AgroPulse. Each greenhouse represents a physical growing environment monitored by IoT sensors. You can create and manage greenhouse records, update their metadata (name, location, GPS coordinates, photo), and control which users are assigned to each greenhouse. Write operations on a greenhouse require that the caller is either the greenhouse owner or an administrator — identified via request headers.
+
+<Note>
+  **Ownership restriction:** `PUT /api/greenhouses/{id}` and `DELETE /api/greenhouses/{id}` check the `X-User-Id` request header against the greenhouse's `ownerId`. Users who are neither the owner nor an admin (identified by the `X-Admin-Email` header matching the `AGROPULSE_ADMIN_EMAIL` environment variable) receive a `403 Forbidden` response.
+</Note>
+
+<AccordionGroup>
+
+  <Accordion title="GET /api/greenhouses — List all greenhouses">
+    Returns all greenhouses stored in the system.
+
+    **Response**
+
+    <ResponseField name="greenhouses" type="array">
+      Array of greenhouse objects.
+
+      <Expandable title="Greenhouse object">
+        <ResponseField name="id" type="integer">Unique identifier.</ResponseField>
+        <ResponseField name="name" type="string">Display name of the greenhouse.</ResponseField>
+        <ResponseField name="location" type="string">Human-readable location string.</ResponseField>
+        <ResponseField name="description" type="string">Optional description.</ResponseField>
+        <ResponseField name="ownerId" type="integer">ID of the user who owns this greenhouse.</ResponseField>
+        <ResponseField name="active" type="boolean">Whether the greenhouse is currently active. Defaults to `true`.</ResponseField>
+        <ResponseField name="latitude" type="number">GPS latitude coordinate.</ResponseField>
+        <ResponseField name="longitude" type="number">GPS longitude coordinate.</ResponseField>
+        <ResponseField name="photoUrl" type="string">URL of the greenhouse photo (max 500 characters).</ResponseField>
+        <ResponseField name="createdAt" type="string">ISO-8601 timestamp of when the record was created.</ResponseField>
+      </Expandable>
+    </ResponseField>
+
+    ```bash
+    curl http://localhost:8080/api/greenhouses
+    ```
+
+    ```json
+    {
+      "greenhouses": [
+        {
+          "id": 1,
+          "name": "Invernadero Norte",
+          "location": "Sector A",
+          "description": "Producción de tomate cherry",
+          "ownerId": 3,
+          "active": true,
+          "latitude": 40.4168,
+          "longitude": -3.7038,
+          "photoUrl": "https://example.com/photos/gh1.jpg",
+          "createdAt": "2024-03-01T08:00:00"
+        }
+      ]
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="POST /api/greenhouses — Create a greenhouse">
+    Creates a new greenhouse record.
+
+    **Request body**
+
+    <ParamField body="name" type="string" required>
+      Display name of the greenhouse. Maximum 100 characters.
+    </ParamField>
+    <ParamField body="location" type="string">
+      Human-readable location (e.g. city, zone, or address).
+    </ParamField>
+    <ParamField body="description" type="string">
+      Free-text description of the greenhouse and its purpose.
+    </ParamField>
+    <ParamField body="ownerId" type="integer">
+      ID of the user who will own this greenhouse.
+    </ParamField>
+    <ParamField body="active" type="boolean">
+      Whether the greenhouse is active. Defaults to `true` when omitted.
+    </ParamField>
+    <ParamField body="latitude" type="number">
+      GPS latitude coordinate.
+    </ParamField>
+    <ParamField body="longitude" type="number">
+      GPS longitude coordinate.
+    </ParamField>
+    <ParamField body="photoUrl" type="string">
+      URL pointing to a photo of the greenhouse. Maximum 500 characters.
+    </ParamField>
+
+    **Response** — the created greenhouse object (same shape as the list item above).
+
+    ```bash
+    curl -X POST http://localhost:8080/api/greenhouses \
+      -H "Content-Type: application/json" \
+      -d '{
+        "name": "Invernadero Sur",
+        "location": "Sector B",
+        "description": "Pepinos y lechugas",
+        "ownerId": 3,
+        "latitude": 40.4100,
+        "longitude": -3.7100
+      }'
+    ```
+
+    ```json
+    {
+      "id": 2,
+      "name": "Invernadero Sur",
+      "location": "Sector B",
+      "description": "Pepinos y lechugas",
+      "ownerId": 3,
+      "active": true,
+      "latitude": 40.41,
+      "longitude": -3.71,
+      "photoUrl": null,
+      "createdAt": "2024-03-10T09:30:00"
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="GET /api/greenhouses/{id} — Get greenhouse by ID">
+    Returns a single greenhouse by its numeric ID.
+
+    **Path parameters**
+
+    <ParamField path="id" type="integer" required>
+      The greenhouse ID.
+    </ParamField>
+
+    Returns `404 Not Found` when no greenhouse with that ID exists.
+
+    ```bash
+    curl http://localhost:8080/api/greenhouses/1
+    ```
+
+    ```json
+    {
+      "id": 1,
+      "name": "Invernadero Norte",
+      "location": "Sector A",
+      "description": "Producción de tomate cherry",
+      "ownerId": 3,
+      "active": true,
+      "latitude": 40.4168,
+      "longitude": -3.7038,
+      "photoUrl": "https://example.com/photos/gh1.jpg",
+      "createdAt": "2024-03-01T08:00:00"
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="PUT /api/greenhouses/{id} — Update a greenhouse">
+    Updates one or more fields of an existing greenhouse. Only the fields present in the request body are changed; omitted fields are left as-is.
+
+    <Warning>
+      Requires the `X-User-Id` header to match the greenhouse's `ownerId`, or the `X-Admin-Email` header to match the configured admin email. Returns `403` otherwise.
+    </Warning>
+
+    **Path parameters**
+
+    <ParamField path="id" type="integer" required>
+      The greenhouse ID to update.
+    </ParamField>
+
+    **Request body** (all fields optional)
+
+    <ParamField body="name" type="string">Updated name.</ParamField>
+    <ParamField body="location" type="string">Updated location string.</ParamField>
+    <ParamField body="description" type="string">Updated description.</ParamField>
+    <ParamField body="ownerId" type="integer">Transfer ownership to another user ID.</ParamField>
+    <ParamField body="active" type="boolean">Set active status.</ParamField>
+    <ParamField body="latitude" type="number">Updated GPS latitude.</ParamField>
+    <ParamField body="longitude" type="number">Updated GPS longitude.</ParamField>
+    <ParamField body="photoUrl" type="string">Updated photo URL.</ParamField>
+
+    **Response** — the updated greenhouse object.
+
+    ```bash
+    curl -X PUT http://localhost:8080/api/greenhouses/1 \
+      -H "Content-Type: application/json" \
+      -H "X-User-Id: 3" \
+      -d '{
+        "description": "Tomate cherry y pimiento",
+        "active": true
+      }'
+    ```
+
+    ```json
+    {
+      "id": 1,
+      "name": "Invernadero Norte",
+      "location": "Sector A",
+      "description": "Tomate cherry y pimiento",
+      "ownerId": 3,
+      "active": true,
+      "latitude": 40.4168,
+      "longitude": -3.7038,
+      "photoUrl": "https://example.com/photos/gh1.jpg",
+      "createdAt": "2024-03-01T08:00:00"
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="DELETE /api/greenhouses/{id} — Delete a greenhouse">
+    Permanently deletes a greenhouse record.
+
+    <Warning>
+      Requires the `X-User-Id` header to match the greenhouse's `ownerId`, or the `X-Admin-Email` header to match the configured admin email. Returns `403` otherwise.
+    </Warning>
+
+    **Path parameters**
+
+    <ParamField path="id" type="integer" required>
+      The greenhouse ID to delete.
+    </ParamField>
+
+    Returns `404 Not Found` if the greenhouse does not exist.
+
+    ```bash
+    curl -X DELETE http://localhost:8080/api/greenhouses/2 \
+      -H "X-User-Id: 3"
+    ```
+
+    ```json
+    {
+      "deleted": true
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="GET /api/greenhouses/{id}/users — List assigned users">
+    Returns all users that have been assigned to the greenhouse via the `user_greenhouse` junction table.
+
+    **Path parameters**
+
+    <ParamField path="id" type="integer" required>
+      The greenhouse ID.
+    </ParamField>
+
+    **Response**
+
+    <ResponseField name="users" type="array">
+      Array of user objects. Returns an empty array if no assignments exist or if the junction table is unavailable.
+
+      <Expandable title="User object">
+        <ResponseField name="id" type="integer">User ID.</ResponseField>
+        <ResponseField name="username" type="string">Username.</ResponseField>
+        <ResponseField name="full_name" type="string">Full display name.</ResponseField>
+        <ResponseField name="email" type="string">Email address.</ResponseField>
+        <ResponseField name="phone" type="string">Phone number.</ResponseField>
+        <ResponseField name="avatar" type="string">Avatar URL.</ResponseField>
+        <ResponseField name="role" type="string">User role.</ResponseField>
+        <ResponseField name="active" type="boolean">Whether the user account is active.</ResponseField>
+        <ResponseField name="created_at" type="string">ISO-8601 account creation timestamp.</ResponseField>
+      </Expandable>
+    </ResponseField>
+
+    ```bash
+    curl http://localhost:8080/api/greenhouses/1/users
+    ```
+
+    ```json
+    {
+      "users": [
+        {
+          "id": 3,
+          "username": "jdoe",
+          "full_name": "Jane Doe",
+          "email": "jane@example.com",
+          "phone": "+34 600 000 000",
+          "avatar": null,
+          "role": "USER",
+          "active": true,
+          "created_at": "2024-01-15T10:00:00"
+        }
+      ]
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="POST /api/greenhouses/{id}/users — Assign a user">
+    Assigns a user to the greenhouse. The operation is idempotent — assigning an already-assigned user has no effect.
+
+    **Path parameters**
+
+    <ParamField path="id" type="integer" required>
+      The greenhouse ID.
+    </ParamField>
+
+    **Request body**
+
+    <ParamField body="userId" type="integer" required>
+      ID of the user to assign to this greenhouse.
+    </ParamField>
+
+    ```bash
+    curl -X POST http://localhost:8080/api/greenhouses/1/users \
+      -H "Content-Type: application/json" \
+      -d '{"userId": 5}'
+    ```
+
+    ```json
+    {
+      "assigned": true
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="DELETE /api/greenhouses/{id}/users/{userId} — Remove a user">
+    Removes a user's assignment from the greenhouse.
+
+    **Path parameters**
+
+    <ParamField path="id" type="integer" required>
+      The greenhouse ID.
+    </ParamField>
+    <ParamField path="userId" type="integer" required>
+      The ID of the user to remove.
+    </ParamField>
+
+    ```bash
+    curl -X DELETE http://localhost:8080/api/greenhouses/1/users/5
+    ```
+
+    ```json
+    {
+      "removed": true
+    }
+    ```
+  </Accordion>
+
+</AccordionGroup>

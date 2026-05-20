@@ -1,0 +1,169 @@
+---
+title: "Deploy AgroPulse with Docker or on Render"
+description: "Build and run AgroPulse locally with SQLite, or deploy to production with PostgreSQL on Render using Docker. Covers all required environment variables."
+---
+
+AgroPulse ships as a self-contained JAR and a multi-stage Dockerfile, so it runs anywhere Java or Docker is available. For development, it uses SQLite with no additional setup. For production, swap in a PostgreSQL connection string and set your secrets as environment variables — no code changes required.
+
+<Tabs>
+
+<Tab title="Local development (SQLite)">
+
+SQLite is the default database. No installation or configuration is needed — AgroPulse creates `agropulse.db` in the working directory on first startup.
+
+**Requirements:** Java 17, Maven 3.9+ (or use the included `./mvnw` wrapper).
+
+```bash
+# Build
+./mvnw clean package -DskipTests
+
+# Run
+JWT_SECRET=local-dev-secret ./mvnw spring-boot:run
+```
+
+The server starts on port `8080`. The full base URL is `http://localhost:8080/api`.
+
+To override the port:
+
+```bash
+PORT=9090 JWT_SECRET=local-dev-secret ./mvnw spring-boot:run
+```
+
+</Tab>
+
+<Tab title="Production (PostgreSQL on Render)">
+
+Render can run AgroPulse either as a **Docker-backed Web Service** (recommended) or by building from source with `./mvnw clean package -DskipTests && java -jar target/*.jar`.
+
+Set all required environment variables in **Render > Your Service > Environment** before the first deploy. The application reads them at startup and overrides the SQLite defaults automatically.
+
+```properties
+SPRING_DATASOURCE_URL=jdbc:postgresql://db.xxx.supabase.co:5432/postgres?user=postgres&password=XXX&sslmode=require
+SPRING_DATASOURCE_DRIVER_CLASS_NAME=org.postgresql.Driver
+SPRING_JPA_DATABASE_PLATFORM=org.hibernate.dialect.PostgreSQLDialect
+JWT_SECRET=<long-random-string>
+CORS_ALLOWED_ORIGINS=https://your-frontend.vercel.app
+SENDGRID_API_KEY=SG.xxxxxxxxxxxx
+SENDGRID_FROM_EMAIL=alerts@your-domain.com
+AGROPULSE_ADMIN_EMAIL=admin@your-domain.com
+```
+
+<Warning>
+  Never commit `JWT_SECRET`, `SENDGRID_API_KEY`, or your database password to version control. Rotate `JWT_SECRET` if it is ever exposed — all existing sessions will be invalidated.
+</Warning>
+
+</Tab>
+
+</Tabs>
+
+## Dockerfile
+
+The included Dockerfile uses a two-stage build to keep the final image small. The build stage compiles with Maven; the runtime stage uses only the JRE.
+
+```dockerfile
+# Stage 1: Build
+FROM maven:3.9.6-eclipse-temurin-17 AS build
+WORKDIR /app
+COPY pom.xml .
+RUN mvn dependency:go-offline -B
+COPY src ./src
+RUN mvn clean package -DskipTests -B
+
+# Stage 2: Run
+FROM eclipse-temurin:17-jre-jammy
+WORKDIR /app
+COPY --from=build /app/target/*.jar app.jar
+EXPOSE 8080
+ENTRYPOINT ["java", "-jar", "app.jar"]
+```
+
+## Docker deployment
+
+<Steps>
+
+<Step title="Build the image">
+
+```bash
+docker build -t agropulse-backend:latest .
+```
+
+</Step>
+
+<Step title="Run the container">
+
+Pass secrets as environment variables with `-e`. Never bake them into the image.
+
+```bash
+docker run -d \
+  --name agropulse \
+  -p 8080:8080 \
+  -e PORT=8080 \
+  -e JWT_SECRET=replace-me-with-a-long-random-string \
+  -e JWT_EXPIRATION_MS=86400000 \
+  -e CORS_ALLOWED_ORIGINS=https://your-frontend.vercel.app \
+  -e SPRING_DATASOURCE_URL=jdbc:postgresql://host:5432/agropulse?user=postgres&password=secret&sslmode=require \
+  -e SPRING_DATASOURCE_DRIVER_CLASS_NAME=org.postgresql.Driver \
+  -e SPRING_JPA_DATABASE_PLATFORM=org.hibernate.dialect.PostgreSQLDialect \
+  -e SENDGRID_API_KEY=SG.xxxxxxxxxxxx \
+  -e SENDGRID_FROM_EMAIL=alerts@your-domain.com \
+  -e AGROPULSE_ADMIN_EMAIL=admin@your-domain.com \
+  agropulse-backend:latest
+```
+
+</Step>
+
+<Step title="Verify the container is running">
+
+```bash
+docker logs agropulse --tail 20
+curl http://localhost:8080/api/auth/me
+# {"error":"No autenticado"}  ← server is up
+```
+
+</Step>
+
+<Step title="Tag and push to a registry (optional)">
+
+To deploy to Render, AWS ECS, Fly.io, or any Docker-compatible platform, push the image to a registry first:
+
+```bash
+docker tag agropulse-backend:latest ghcr.io/your-org/agropulse-backend:latest
+docker push ghcr.io/your-org/agropulse-backend:latest
+```
+
+Then point your hosting platform at the registry image.
+
+</Step>
+
+</Steps>
+
+## Environment variable reference
+
+All variables are read at startup. Variables with defaults are optional; variables without a default are required in production.
+
+| Variable | Default | Description |
+|---|---|---|
+| `PORT` | `8080` | Port the HTTP server listens on. |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:5173, http://localhost:3000, http://localhost:4173` | Comma-separated list of origins allowed by CORS. Set to your frontend URL in production. |
+| `JWT_SECRET` | `agropulse-default-secret-change-in-production` | Secret used to sign JWT tokens. **Must be overridden in production.** |
+| `JWT_EXPIRATION_MS` | `86400000` | JWT token lifetime in milliseconds. Default is 24 hours. |
+| `SPRING_DATASOURCE_URL` | `jdbc:sqlite:agropulse.db` | JDBC connection URL. Override with a PostgreSQL URL for production. |
+| `SPRING_DATASOURCE_DRIVER_CLASS_NAME` | `org.sqlite.JDBC` | JDBC driver class. Set to `org.postgresql.Driver` for PostgreSQL. |
+| `SPRING_JPA_DATABASE_PLATFORM` | `org.hibernate.community.dialect.SQLiteDialect` | Hibernate dialect. Set to `org.hibernate.dialect.PostgreSQLDialect` for PostgreSQL. |
+| `SENDGRID_API_KEY` | _(none)_ | SendGrid API key for email alert delivery. Anomaly email notifications are disabled if unset. |
+| `SENDGRID_FROM_EMAIL` | _(none)_ | Sender address used in outgoing SendGrid emails. |
+| `AGROPULSE_ADMIN_EMAIL` | _(none)_ | Email address granted admin privileges. Requests pass this value in the `X-Admin-Email` header to access admin-only endpoints. |
+
+<Warning>
+  `JWT_SECRET`, `SENDGRID_API_KEY`, and your database password are sensitive secrets. Never hardcode them in source files or commit them to version control. Use your platform's secret management — Render Environment, Docker secrets, or a `.env` file that is listed in `.gitignore`.
+</Warning>
+
+## PostgreSQL notes
+
+When connecting to Supabase or PgBouncer in transaction-pooling mode, prepared statement caching must be disabled to avoid `prepared statement S_XX already exists` errors. AgroPulse handles this automatically via:
+
+```properties
+spring.datasource.hikari.data-source-properties.prepareThreshold=0
+```
+
+No additional configuration is required on your end.

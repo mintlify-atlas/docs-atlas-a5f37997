@@ -1,0 +1,273 @@
+---
+title: "Sensors API — manage IoT sensor registry"
+description: "Register, update, and query IoT sensors attached to AgroPulse greenhouses. Supports GPIO-aware upsert to prevent duplicate entries from ESP32 devices."
+---
+
+The Sensors API is the central registry for every physical sensor connected to an AgroPulse greenhouse. Each record describes a single measurement point — its type, hardware address, communication protocol, and which greenhouse it belongs to. Clients such as ESP32 edge nodes and the dashboard frontend use this API to discover active sensors before submitting readings.
+
+## Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/sensors` | List all sensors, optionally filtered by greenhouse |
+| `POST` | `/api/sensors` | Create a sensor (or update an existing one via upsert) |
+| `GET` | `/api/sensors/{id}` | Retrieve a single sensor by ID |
+| `PUT` | `/api/sensors/{id}` | Update a sensor by ID |
+| `DELETE` | `/api/sensors/{id}` | Remove a sensor by ID |
+
+---
+
+## GET /api/sensors
+
+Returns all registered sensors. Pass `greenhouseId` to scope the result to a single greenhouse.
+
+### Query parameters
+
+<ParamField query="greenhouseId" type="number">
+  When provided, only sensors belonging to this greenhouse are returned.
+</ParamField>
+
+### Response
+
+```json
+{
+  "sensors": [
+    {
+      "id": 1,
+      "name": "Roof DHT22",
+      "type": "TEMPERATURE",
+      "location": "North wing, ceiling",
+      "greenhouseId": 3,
+      "lastValue": 24.5,
+      "active": true,
+      "gpioPin": 4,
+      "protocol": "DHT22",
+      "deviceSource": "esp32-node-01"
+    }
+  ]
+}
+```
+
+### curl example
+
+```bash
+# All sensors
+curl http://localhost:8080/api/sensors
+
+# Filtered by greenhouse
+curl "http://localhost:8080/api/sensors?greenhouseId=3"
+```
+
+---
+
+## POST /api/sensors
+
+Creates a new sensor. If the combination of `deviceSource`, `type`, and `gpioPin` matches an existing record, the API performs an **update** instead of inserting a duplicate. This upsert behavior is designed for ESP32 nodes that re-register their sensors on boot.
+
+<Note>
+  Upsert matching requires all three fields — `deviceSource`, `type`, and `gpioPin` — to be present and non-blank. When any of the three is missing, a new record is always created.
+</Note>
+
+### Body parameters
+
+<ParamField body="name" type="string" required>
+  Human-readable label for the sensor, e.g. `"Roof DHT22"`.
+</ParamField>
+
+<ParamField body="type" type="string" required>
+  Measurement category. Must be one of the `SensorType` enum values listed below.
+</ParamField>
+
+<ParamField body="greenhouseId" type="number" required>
+  ID of the greenhouse this sensor belongs to.
+</ParamField>
+
+<ParamField body="location" type="string">
+  Physical location description, e.g. `"North wing, ceiling"`.
+</ParamField>
+
+<ParamField body="lastValue" type="number" default="0">
+  Most recent measurement value. Updated by the readings pipeline automatically.
+</ParamField>
+
+<ParamField body="active" type="boolean" default="true">
+  Whether the sensor should be included in monitoring and anomaly detection.
+</ParamField>
+
+<ParamField body="gpioPin" type="number">
+  GPIO pin number on the microcontroller board. Required for upsert matching.
+</ParamField>
+
+<ParamField body="protocol" type="string">
+  Communication protocol. Common values: `DHT22`, `DHT11`, `ADC`, `I2C`, `DIGITAL`.
+</ParamField>
+
+<ParamField body="deviceSource" type="string">
+  Identifier of the ESP32 or other device that registered this sensor (e.g. `"esp32-node-01"`). Required for upsert matching.
+</ParamField>
+
+### SensorType values
+
+<AccordionGroup>
+  <Accordion title="All supported sensor types">
+
+| Value | Unit | Description |
+|-------|------|-------------|
+| `TEMPERATURE` | °C | General-purpose temperature |
+| `HUMIDITY` | % | Relative air humidity |
+| `SOIL_MOISTURE` | % | Soil moisture level |
+| `LIGHT` | lux | Ambient light intensity |
+| `CO2` | ppm | Carbon dioxide concentration |
+| `PH` | pH | Soil or solution pH |
+| `WIND_SPEED` | m/s | Wind speed (outdoor sensors) |
+| `TEMPERATURE_INTERNAL` | °C | Temperature inside the greenhouse structure |
+| `TEMPERATURE_EXTERNAL` | °C | Temperature outside the greenhouse structure |
+
+  </Accordion>
+</AccordionGroup>
+
+### curl example
+
+```bash
+curl -X POST http://localhost:8080/api/sensors \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Roof DHT22",
+    "type": "TEMPERATURE",
+    "location": "North wing, ceiling",
+    "greenhouseId": 3,
+    "gpioPin": 4,
+    "protocol": "DHT22",
+    "deviceSource": "esp32-node-01",
+    "active": true
+  }'
+```
+
+---
+
+## GET /api/sensors/{id}
+
+Returns a single sensor record.
+
+### Path parameters
+
+<ParamField path="id" type="number" required>
+  The sensor ID.
+</ParamField>
+
+### Response
+
+<ResponseField name="id" type="number">
+  Auto-generated sensor identifier.
+</ResponseField>
+
+<ResponseField name="name" type="string">
+  Human-readable label.
+</ResponseField>
+
+<ResponseField name="type" type="string">
+  `SensorType` enum value.
+</ResponseField>
+
+<ResponseField name="location" type="string">
+  Physical location description.
+</ResponseField>
+
+<ResponseField name="greenhouseId" type="number">
+  ID of the owning greenhouse.
+</ResponseField>
+
+<ResponseField name="lastValue" type="number">
+  Most recent measurement value stored for this sensor.
+</ResponseField>
+
+<ResponseField name="active" type="boolean">
+  Whether the sensor is currently monitored.
+</ResponseField>
+
+<ResponseField name="gpioPin" type="number">
+  GPIO pin number on the connected microcontroller.
+</ResponseField>
+
+<ResponseField name="protocol" type="string">
+  Communication protocol (e.g. `DHT22`, `I2C`).
+</ResponseField>
+
+<ResponseField name="deviceSource" type="string">
+  Identifier of the originating ESP32 device.
+</ResponseField>
+
+### curl example
+
+```bash
+curl http://localhost:8080/api/sensors/1
+```
+
+---
+
+## PUT /api/sensors/{id}
+
+Updates an existing sensor. Only the fields included in the request body are changed; omitted fields retain their current values.
+
+<Warning>
+  This endpoint checks ownership via `OwnershipService`. Requests that fail the ownership check receive a `403 Forbidden` response with an error message.
+</Warning>
+
+### Path parameters
+
+<ParamField path="id" type="number" required>
+  The sensor ID to update.
+</ParamField>
+
+### Body parameters
+
+All body fields are optional. Provide only the fields you want to change.
+
+<ParamField body="name" type="string">Updated sensor label.</ParamField>
+<ParamField body="type" type="string">Updated `SensorType` enum value.</ParamField>
+<ParamField body="location" type="string">Updated physical location.</ParamField>
+<ParamField body="greenhouseId" type="number">Reassign to a different greenhouse.</ParamField>
+<ParamField body="lastValue" type="number">Override the last recorded value.</ParamField>
+<ParamField body="active" type="boolean">Enable or disable monitoring for this sensor.</ParamField>
+<ParamField body="gpioPin" type="number">Updated GPIO pin number.</ParamField>
+<ParamField body="protocol" type="string">Updated communication protocol.</ParamField>
+<ParamField body="deviceSource" type="string">Updated device source identifier.</ParamField>
+
+### curl example
+
+```bash
+curl -X PUT http://localhost:8080/api/sensors/1 \
+  -H "Content-Type: application/json" \
+  -d '{
+    "active": false,
+    "location": "South wing, floor"
+  }'
+```
+
+---
+
+## DELETE /api/sensors/{id}
+
+Permanently removes a sensor record.
+
+<Warning>
+  This endpoint also enforces ownership. A `403 Forbidden` is returned if the caller is not the sensor owner. Deletion is permanent and cannot be undone.
+</Warning>
+
+### Path parameters
+
+<ParamField path="id" type="number" required>
+  The sensor ID to delete.
+</ParamField>
+
+### Response
+
+```json
+{ "deleted": true }
+```
+
+### curl example
+
+```bash
+curl -X DELETE http://localhost:8080/api/sensors/1
+```

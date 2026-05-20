@@ -1,0 +1,187 @@
+---
+title: "Sensor thresholds for anomaly detection"
+description: "Configure per-sensor value bounds, no-data timeouts, and spike thresholds that drive AgroPulse's AnomalyDetectionService in real time."
+---
+
+Sensor thresholds are the rules that tell the `AnomalyDetectionService` when a reading is abnormal. Each sensor can have at most one threshold record. When a reading arrives via `POST /api/readings`, `GreenhouseMonitor.processSensorReading()` looks up the threshold for the sensor and evaluates four conditions: value out of range, no data received for too long, value stuck at the same level, and sudden spike. Sensors without an active threshold are silently skipped by the anomaly pipeline.
+
+<Note>
+  Anomaly detection only runs for sensors that have an **active** threshold (`active: true`). Creating a threshold via `PUT` always sets `active` to `true`. To suspend monitoring for a sensor without deleting its threshold, delete the threshold record and recreate it when needed.
+</Note>
+
+## Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/sensors/{id}/threshold` | Retrieve the threshold for a sensor |
+| `PUT` | `/api/sensors/{id}/threshold` | Create or update the threshold for a sensor (upsert) |
+| `DELETE` | `/api/sensors/{id}/threshold` | Remove the threshold for a sensor |
+
+---
+
+## GET /api/sensors/{id}/threshold
+
+Returns the threshold record for the given sensor. Returns `404` if no threshold has been configured.
+
+### Path parameters
+
+<ParamField path="id" type="number" required>
+  The sensor ID whose threshold to retrieve.
+</ParamField>
+
+### Response
+
+```json
+{
+  "id": 5,
+  "sensorId": 1,
+  "minValue": 10.0,
+  "maxValue": 40.0,
+  "noDataMinutes": 10,
+  "stuckMinutes": 30,
+  "spikePercent": 50.0,
+  "active": true,
+  "updatedAt": "2024-06-01T14:00:00"
+}
+```
+
+### curl example
+
+```bash
+curl http://localhost:8080/api/sensors/1/threshold
+```
+
+---
+
+## PUT /api/sensors/{id}/threshold
+
+Creates the threshold if one does not yet exist, or updates the existing record. This is a full upsert — only fields present in the request body are changed; omitted fields retain their stored values. The `active` flag is always set to `true` on every save.
+
+### Path parameters
+
+<ParamField path="id" type="number" required>
+  The sensor ID to configure a threshold for.
+</ParamField>
+
+### Body parameters
+
+<ParamField body="minValue" type="number">
+  Lower bound for acceptable readings. When a reading falls below this value, an anomaly event is raised. Set to `null` to disable the lower-bound check.
+</ParamField>
+
+<ParamField body="maxValue" type="number">
+  Upper bound for acceptable readings. When a reading exceeds this value, an anomaly event is raised. Set to `null` to disable the upper-bound check.
+</ParamField>
+
+<ParamField body="noDataMinutes" type="number" default="10">
+  Number of minutes without any reading before the service raises a "no data" anomaly. Use this to detect sensor disconnections or network outages.
+</ParamField>
+
+<ParamField body="stuckMinutes" type="number" default="30">
+  Number of minutes during which the sensor reports the same value before the service raises a "stuck value" anomaly. Catches frozen sensors or broken ADC circuits.
+</ParamField>
+
+<ParamField body="spikePercent" type="number" default="50.0">
+  Percentage change between consecutive readings that qualifies as a spike. For example, `50.0` means a jump of more than 50 % from the previous value triggers a spike anomaly.
+</ParamField>
+
+### Response fields
+
+<ResponseField name="id" type="number">
+  Auto-generated threshold record identifier.
+</ResponseField>
+
+<ResponseField name="sensorId" type="number">
+  The sensor this threshold applies to.
+</ResponseField>
+
+<ResponseField name="minValue" type="number">
+  Lower acceptable bound. `null` when the check is disabled.
+</ResponseField>
+
+<ResponseField name="maxValue" type="number">
+  Upper acceptable bound. `null` when the check is disabled.
+</ResponseField>
+
+<ResponseField name="noDataMinutes" type="number">
+  No-data timeout in minutes.
+</ResponseField>
+
+<ResponseField name="stuckMinutes" type="number">
+  Stuck-value window in minutes.
+</ResponseField>
+
+<ResponseField name="spikePercent" type="number">
+  Spike detection threshold as a percentage of the previous reading.
+</ResponseField>
+
+<ResponseField name="active" type="boolean">
+  Always `true` after a PUT. Delete the record to suspend anomaly detection.
+</ResponseField>
+
+<ResponseField name="updatedAt" type="string">
+  ISO-8601 datetime of the last update, set server-side on every save.
+</ResponseField>
+
+### curl examples
+
+<CodeGroup>
+
+```bash Create threshold with value bounds
+curl -X PUT http://localhost:8080/api/sensors/1/threshold \
+  -H "Content-Type: application/json" \
+  -d '{
+    "minValue": 10.0,
+    "maxValue": 40.0,
+    "noDataMinutes": 15,
+    "stuckMinutes": 30,
+    "spikePercent": 50.0
+  }'
+```
+
+```bash Tighten spike detection only
+curl -X PUT http://localhost:8080/api/sensors/1/threshold \
+  -H "Content-Type: application/json" \
+  -d '{
+    "spikePercent": 20.0
+  }'
+```
+
+```bash Disable value bounds (null)
+curl -X PUT http://localhost:8080/api/sensors/1/threshold \
+  -H "Content-Type: application/json" \
+  -d '{
+    "minValue": null,
+    "maxValue": null
+  }'
+```
+
+</CodeGroup>
+
+---
+
+## DELETE /api/sensors/{id}/threshold
+
+Removes the threshold record for the sensor. After deletion, the sensor is excluded from all anomaly detection checks until a new threshold is created with `PUT`.
+
+### Path parameters
+
+<ParamField path="id" type="number" required>
+  The sensor ID whose threshold to delete.
+</ParamField>
+
+### Response
+
+```json
+{ "deleted": true }
+```
+
+<Tip>
+  If the sensor has no threshold configured, the endpoint still returns `200` with `{ "deleted": true }` rather than `404`. It is safe to call idempotently.
+</Tip>
+
+### curl example
+
+```bash
+curl -X DELETE http://localhost:8080/api/sensors/1/threshold
+```

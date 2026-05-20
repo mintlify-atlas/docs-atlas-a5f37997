@@ -1,0 +1,148 @@
+{
+  "projectType": "api-service",
+  "projectName": "AgroPulse Backend",
+  "projectDescription": "A Spring Boot REST API backend for IoT-based greenhouse monitoring, providing sensor data ingestion, anomaly detection, alert notifications, and full CRUD management of greenhouses, actuators, crops, and users.",
+  "theme": "luma",
+  "primaryColor": "#16a34a",
+  "lightColor": "#dcfce7",
+  "darkColor": "#14532d",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "deployment"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/architecture",
+              "concepts/authentication",
+              "concepts/anomaly-detection",
+              "concepts/notifications"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/connecting-devices",
+              "guides/managing-greenhouses",
+              "guides/automation-rules",
+              "guides/alert-recipients"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Authentication",
+            "pages": [
+              "api/auth/login",
+              "api/auth/register",
+              "api/auth/users"
+            ]
+          },
+          {
+            "group": "Greenhouses & Crops",
+            "pages": [
+              "api/greenhouses",
+              "api/crops"
+            ]
+          },
+          {
+            "group": "Sensors & Readings",
+            "pages": [
+              "api/sensors",
+              "api/readings",
+              "api/sensor-thresholds"
+            ]
+          },
+          {
+            "group": "Actuators & Rules",
+            "pages": [
+              "api/actuators",
+              "api/rules"
+            ]
+          },
+          {
+            "group": "Alerts & Support",
+            "pages": [
+              "api/alerts",
+              "api/alert-recipients",
+              "api/tickets",
+              "api/logs"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "IoT sensor data ingestion with auto-registration of unknown sensors",
+    "Multi-type sensor support: temperature, humidity, soil moisture, CO2, pH, light, wind speed",
+    "Automated anomaly detection (out-of-range, no-data, stuck sensor, spike) every 2 minutes",
+    "Multi-channel alert notifications via SendGrid email and WhatsApp (CallMeBot)",
+    "Resilience4j circuit breakers for external notification services",
+    "Automation rules linking sensor conditions to actuator actions",
+    "Role-based access control (ADMIN, OPERATOR) with BCrypt password hashing",
+    "Google OAuth user sync support",
+    "GoF design patterns: Observer, Factory, Abstract Factory, Builder, Singleton, Adapter, Bridge, Decorator, Facade, Proxy, State",
+    "Custom data structures: circular buffer, doubly linked list, queue, stack for sensor data",
+    "Docker containerized deployment with SQLite (dev) and PostgreSQL (production) support"
+  ],
+  "publicApiSurface": [
+    "POST /api/auth/login",
+    "POST /api/auth/register",
+    "GET /api/auth/users",
+    "PUT /api/auth/users/{id}/role",
+    "POST /api/auth/sync-google-user",
+    "GET /api/greenhouses",
+    "POST /api/greenhouses",
+    "GET /api/greenhouses/{id}",
+    "PUT /api/greenhouses/{id}",
+    "DELETE /api/greenhouses/{id}",
+    "POST /api/greenhouses/{id}/users",
+    "DELETE /api/greenhouses/{id}/users/{userId}",
+    "GET /api/sensors",
+    "POST /api/sensors",
+    "GET /api/sensors/{id}",
+    "PUT /api/sensors/{id}",
+    "DELETE /api/sensors/{id}",
+    "GET /api/readings",
+    "POST /api/readings",
+    "GET /api/actuators",
+    "POST /api/actuators",
+    "PUT /api/actuators/{id}",
+    "DELETE /api/actuators/{id}",
+    "GET /api/rules",
+    "POST /api/rules",
+    "PUT /api/rules/{id}",
+    "DELETE /api/rules/{id}",
+    "GET /api/alerts",
+    "POST /api/alerts",
+    "PUT /api/alerts/{id}/read",
+    "DELETE /api/alerts/{id}",
+    "GET /api/alert-recipients",
+    "POST /api/alert-recipients",
+    "DELETE /api/alert-recipients/{id}",
+    "GET /api/tickets",
+    "POST /api/tickets",
+    "PUT /api/tickets/{id}",
+    "DELETE /api/tickets/{id}",
+    "GET /api/sensor-thresholds",
+    "POST /api/sensor-thresholds",
+    "PUT /api/sensor-thresholds/{id}",
+    "DELETE /api/sensor-thresholds/{id}",
+    "GET /api/logs",
+    "GET /api/crops",
+    "POST /api/crops"
+  ]
+}
